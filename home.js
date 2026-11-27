@@ -67,6 +67,9 @@
       loading = false;
     }
     render();
+    // You walked into another district while this was loading: catch up.
+    const now = currentDistrict();
+    if (now && now.id !== d.id) loadWarmth(true);
   }
 
   /** Days until the week's Sunday-night finish. */
@@ -99,12 +102,14 @@
   }
 
   /**
-   * The map follows the tab: the district tab shows everyone's warmth. Told
-   * only when it changes, since the map redraws every time it's told.
+   * The map follows the tab: the district tab shows everyone's warmth. Only
+   * while the panel is showing: signed out, or with no district, there's no
+   * tab, and asking for everyone's hexes then ended in "permission denied".
+   * Told only when it changes, since the map redraws every time it's told.
    */
   let communityApplied = null;
   function syncCommunity() {
-    const want = face === 'place';
+    const want = !!(warmth && kit.profile) && face === 'place';
     if (communityApplied === want) return;
     communityApplied = want;
     kit.setCommunity(want);
@@ -245,6 +250,7 @@
   }
 
   document.addEventListener('scoop:profile', (e) => {
+    communityApplied = null; // signed in (again): the community layer can draw now
     if (!e.detail.profile) { warmth = null; render(); return; }
     setTimeout(() => loadWarmth(true), 1500); // after the district you're in is known
   });

@@ -72,6 +72,10 @@
     return data;
   }
 
+  /** Not signed in as far as the server is concerned (expired token, or no session). */
+  const isAuthError = (err) => !!err && (err.code === '42501' || err.status === 401 || err.status === 403 ||
+    /permission denied|jwt expired|not signed in/i.test(err.message || ''));
+
   const distance = (a, b) => h3.greatCircleDistance([a.lat, a.lng], [b.lat, b.lng], h3.UNITS.m);
   const nameOf = (p) => (p ? p.display_name || p.username : 'Someone');
   const initialOf = (name) => (Array.from(String(name || '').trim())[0] || '?').toUpperCase();
@@ -1428,7 +1432,8 @@
 
   function drawCommunity() {
     clearTimeout(communityTimer);
-    if (!communityOn) {
+    // Signed out (or the session lapsed), community_heat() answers "permission denied".
+    if (!communityOn || !profile) {
       communityLayer.clearLayers();
       communityKey = '';
       return;
@@ -1476,6 +1481,10 @@
         }
       } catch (err) {
         communityKey = '';
+        communityLayer.clearLayers();
+        // A lapsed session: the map just goes without the layer. Signing in
+        // again redraws it; a toast on every pan would only nag.
+        if (isAuthError(err)) return;
         fail(err);
       }
     }, 600);
@@ -2510,7 +2519,10 @@
   // The place the home panel shows: your district, or, where OSM has none (El
   // Gouna), the city-level area it has (the governorate).
   const PLACE_KEY = 'scoop.place.v1';
-  /** @type {{id:string|null,name:string|null,kind:'district'|'city'|null}} */
+  // How far from where it was last confirmed the place is kept while the hex
+  // you're on hasn't been looked up yet (a district is a few km across).
+  const PLACE_KEEP_METERS = 1500;
+  /** @type {{id:string|null,name:string|null,kind:'district'|'city'|null,at?:{lat:number,lng:number}}} */
   let place = loadJSON(PLACE_KEY, null) || (hood.id ? { ...hood, kind: 'district' } : { id: null, name: null, kind: null });
   let pulseBlock = null;
   let pulseAt = 0;
@@ -2572,29 +2584,67 @@
     $('mapHint').hidden = !nearbyCount();
   }
 
+  /**
+   * Where you are, from the hex you're standing in. `known` is false while
+   * that hex's area hasn't been looked up yet: that says nothing about where
+   * you are, so it must not count as "outside every district".
+   */
+  function whereAt(latlng) {
+    const cell = h3.latLngToCell(latlng.lat, latlng.lng, S.BASE_RES);
+    if (!Areas) return { known: true, district: null, city: null };
+    if (!Areas.of(cell)) return { known: false, district: null, city: null };
+    const district = districtOf(latlng);
+    return { known: true, district, city: district ? null : cityOf(latlng) };
+  }
+
+  // Signed in, the hex you're standing in is looked up straight away (before,
+  // only walked hexes were, at sync), at most once a minute per hex.
+  const lookedUp = new Map();
+  function lookUpHere(cell) {
+    if (!Areas || !profile || navigator.onLine === false) return;
+    if (Date.now() - (lookedUp.get(cell) || 0) < 60000) return;
+    lookedUp.set(cell, Date.now());
+    Areas.resolve([cell]).then((left) => {
+      if (!left && S.position()) loadPulse(S.position().latlng);
+    }).catch(() => { /* next fix tries again */ });
+  }
+
   /** Fetch the pulse for where you are. `force` skips the "fetched lately" check. */
   async function loadPulse(latlng, force = false) {
     if (!latlng) return pulse;
     const cell = h3.latLngToCell(latlng.lat, latlng.lng, S.BASE_RES);
     if (isHidden(cell)) return pulse; // never look anything up from inside a privacy zone
     if (Areas) await Areas.ready;
-    const here = districtOf(latlng);
+    const w = whereAt(latlng);
+    // Not looked up yet: keep the place you were in while it's close (GPS
+    // jitter onto an untagged hex used to flash the old stats card), and drop
+    // it once you're well away from it (no claiming a district you left).
+    let here = w.district;
+    let next;
+    if (!w.known) {
+      lookUpHere(cell);
+      const near = place.id && place.at && distance(latlng, place.at) <= PLACE_KEEP_METERS;
+      here = near && hood.id ? hood : null;
+      next = near ? place : { id: null, name: null, kind: null };
+    } else {
+      next = w.district ? { ...w.district, kind: 'district' } : w.city ? { ...w.city, kind: 'city' } : { id: null, name: null, kind: null };
+    }
     if (here && (here.id !== hood.id || here.name !== hood.name)) {
-      hood = here;
+      hood = { id: here.id, name: here.name };
       saveJSON(HOOD_KEY, hood);
     } else if (!here && hood.id) {
       // You're somewhere Scoop has no district for (yet): don't keep claiming the last one.
       hood = { id: null, name: null };
       saveJSON(HOOD_KEY, hood);
     }
-    // The district, else the city-level area; none when neither is known yet.
-    const city = here ? null : cityOf(latlng);
-    const next = here ? { ...here, kind: 'district' } : city ? { ...city, kind: 'city' } : { id: null, name: null, kind: null };
-    if (next.id !== place.id || next.name !== place.name || next.kind !== place.kind) {
-      place = next;
+    const moved = next.id !== place.id || next.name !== place.name || next.kind !== place.kind;
+    // Remember where the place was last confirmed, so "close to it" means something.
+    const stale = w.known && next.id && (!place.at || distance(place.at, latlng) > 100);
+    if (moved || stale) {
+      place = next.id ? { id: next.id, name: next.name, kind: next.kind, at: w.known ? latlng : place.at } : next;
       saveJSON(PLACE_KEY, place);
-      document.dispatchEvent(new CustomEvent('scoop:hood', { detail: place }));
     }
+    if (moved) document.dispatchEvent(new CustomEvent('scoop:hood', { detail: place }));
     const block = h3.latLngToCell(latlng.lat, latlng.lng, LANDMARK_BLOCK_RES);
     const fresh = block === pulseBlock && Date.now() - pulseAt < PULSE_REFRESH_MS;
     if (pulseLoading) return pulseLoading;
