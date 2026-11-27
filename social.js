@@ -1924,12 +1924,28 @@
   const kindOf = (l) => core.LANDMARK_KINDS[l.kind] || { icon: '⚑', label: 'Landmark' };
   const blockOf = (lat, lng) => h3.latLngToCell(lat, lng, LANDMARK_BLOCK_RES);
 
+  // A block asked for while another was loading, fetched as soon as that's done.
+  let landmarksWanted = null;
+  const LANDMARK_TIMEOUT_MS = 20000;
+
   async function loadLandmarks(block) {
-    if (!profile || !block || landmarksLoading) return;
+    if (!profile || !block) return;
+    // One at a time, but never drop the newest ask: at start the map centre
+    // loads before the first GPS fix, and the block you're actually in used
+    // to wait for a fix that might not come while you stand still.
+    if (landmarksLoading) { landmarksWanted = block; return; }
     landmarksLoading = true;
+    landmarksWanted = null;
     const disk = h3.gridDisk(block, 1);
+    // A request that never answers (the app went to the background, the
+    // network switched) used to leave landmarksLoading stuck: no landmarks
+    // again until a restart. Give up after a while and let the retry run.
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), LANDMARK_TIMEOUT_MS) : null;
     try {
-      const rows = check(await sb.rpc('landmarks_near', { blocks: disk }));
+      let q = sb.rpc('landmarks_near', { blocks: disk });
+      if (ctl) q = q.abortSignal(ctl.signal);
+      const rows = check(await q);
       landmarksByCell = new Map();
       landmarksById = new Map();
       for (const r of rows) {
@@ -1950,8 +1966,12 @@
       // Offline or not signed in any more: try again in a minute.
       landmarksLoadedAt = Date.now() - LANDMARK_REFRESH_MS + LANDMARK_RETRY_MS;
     } finally {
+      clearTimeout(timer);
       landmarksLoading = false;
     }
+    const next = landmarksWanted;
+    if (next && !landmarkBlocks.has(next)) loadLandmarks(next);
+    else landmarksWanted = null;
   }
 
   /**
@@ -2062,6 +2082,13 @@
     const c = map.getCenter();
     const block = blockOf(c.lat, c.lng);
     if (!landmarkBlocks.has(block) || Date.now() - landmarksLoadedAt > LANDMARK_REFRESH_MS) loadLandmarks(block);
+  });
+
+  // Back in the app: landmarks may have changed (or the last load failed while
+  // in the background).
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !profile) return;
+    if (Date.now() - landmarksLoadedAt > LANDMARK_RETRY_MS) reloadLandmarks();
   });
 
   // Every GPS fix, walk or not: keep the landmarks around you loaded and look
