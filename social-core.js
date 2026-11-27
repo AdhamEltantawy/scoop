@@ -116,14 +116,23 @@
   // ---------- official areas (OpenStreetMap admin boundaries) ----------
 
   const CITY_TAG = /^(city|town|municipality)$/;
+  /**
+   * Countries where the general rule picks the wrong level, keyed by the
+   * country boundary's ISO 3166-1 code: the admin_level that is the city
+   * there. Indonesia: 4 province, 5 regency / city (Gianyar, Denpasar),
+   * 6 kecamatan (Ubud), 7 village. Without this, a Bali village became the
+   * "city" and walking a few km changed it.
+   */
+  const CITY_LEVEL = { ID: 5 };
 
   /**
    * Pick country, city and district from the admin boundaries containing a
    * point (Overpass is_in results: [{ id, tags }]). Admin levels mean different
    * things per country, so:
    *  - country: admin_level 2
-   *  - city: a level 4–8 boundary tagged as a city/town/municipality (deepest
-   *    first), else level 8, else the deepest of levels 4–7
+   *  - city: the country's own city level where CITY_LEVEL has one, else a
+   *    level 4–8 boundary tagged as a city/town/municipality (deepest first),
+   *    else level 8, else the deepest of levels 4–7
    *  - district: the first level below the city, down to level 10
    * Returns { country, city, district }, each { id: 'r123', name, level } or null.
    */
@@ -134,7 +143,10 @@
     const pick = (r) => (r ? { id: r.id, name: r.name, level: r.level } : null);
     const country = admin.find((r) => r.level === 2);
     const cityish = admin.filter((r) => r.level >= 4 && r.level <= 8).sort((a, b) => b.level - a.level);
-    const city = cityish.find((r) => CITY_TAG.test(r.tags.place || '') || CITY_TAG.test(r.tags.border_type || '')) ||
+    const iso = country ? String(country.tags['ISO3166-1'] || country.tags['ISO3166-1:alpha2'] || '').toUpperCase() : '';
+    const own = CITY_LEVEL[iso];
+    const city = (own && cityish.find((r) => r.level === own)) ||
+      cityish.find((r) => CITY_TAG.test(r.tags.place || '') || CITY_TAG.test(r.tags.border_type || '')) ||
       cityish.find((r) => r.level === 8) || cityish[0];
     const floor = city ? city.level : 2;
     const district = admin.filter((r) => r.level > floor && r.level <= 10).sort((a, b) => a.level - b.level)[0];

@@ -58,8 +58,8 @@
       ]);
       warmth = { ...r, district: d, guests: guests.length };
       ['hexes', 'warm', 'pct', 'mine_warm', 'mine_week', 'explorers'].forEach((k) => { warmth[k] = Number(warmth[k]) || 0; });
-      // A server that doesn't know city ids yet counts nothing there: keep the stats card.
-      if (d.kind === 'city' && !warmth.hexes) warmth = null;
+      // Nobody has walked here yet: the panel still shows, at 0%, with a
+      // reason to be the first (it used to fall back to the old stats card).
       warmthAt = Date.now();
     } catch (err) {
       // Offline: keep what we had (or the old stats card).
@@ -205,6 +205,10 @@
       return bannerRow('🤝', `${c.name} · ${core.walkWhen(c.next.starts) || new Date(c.next.starts).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`,
         others.length ? `${core.nameList(others)} ${others.length === 1 ? 'is' : 'are'} in` : 'Say if you’re coming',
         'Open', () => window.scoopCircles.openIntro());
+    }
+    if (!w.hexes) {
+      return bannerRow('🏁', `Be the first to warm ${w.district.name}`,
+        'Nobody has walked here yet. Every hex you walk counts', null, null);
     }
     const cooling = coolingNear();
     if (cooling.length) {
