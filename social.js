@@ -22,9 +22,60 @@
     (!S.isNative && location.protocol.startsWith('http') ? location.origin + location.pathname : 'https://adhameltantawy.github.io/scoop/');
   const sb = cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase
     ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: authStorage() },
     })
     : null;
+
+  /**
+   * Where the login is kept. In the Android app, the WebView's localStorage
+   * reaches the disk lazily: when Android killed the app soon after the token
+   * was refreshed, the refreshed token was lost and the app came back with the
+   * old one. Supabase treats a reused refresh token as stolen and revokes the
+   * whole session, so people were signed out at random. The app keeps it in
+   * Android's own preferences instead (written before the app is stopped),
+   * and still mirrors it to localStorage for gate.js. The web app is
+   * unchanged (undefined: Supabase's default, localStorage).
+   */
+  function authStorage() {
+    const cap = window.Capacitor;
+    if (!(cap && cap.isNativePlatform && cap.isNativePlatform()) || !window.capacitorExports) return undefined;
+    const prefs = window.capacitorExports.registerPlugin('Preferences');
+    const local = {
+      get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+      set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* full */ } },
+      remove: (k) => { try { localStorage.removeItem(k); } catch (e) { /* fine */ } },
+    };
+    return {
+      async getItem(key) {
+        try {
+          const { value } = await prefs.get({ key });
+          if (value != null) return value;
+        } catch (e) {
+          return local.get(key); // no plugin in this build: as before
+        }
+        // First start after the update: the login is still only in localStorage.
+        const old = local.get(key);
+        if (old != null) prefs.set({ key, value: old }).catch(() => { /* try again next save */ });
+        return old;
+      },
+      async setItem(key, value) {
+        local.set(key, value);
+        try { await prefs.set({ key, value }); } catch (e) { /* localStorage has it */ }
+      },
+      async removeItem(key) {
+        local.remove(key);
+        try { await prefs.remove({ key }); } catch (e) { /* gone from localStorage */ }
+      },
+    };
+  }
+
+  // Signing out on purpose (Sign out, a different email, deleting the
+  // account), so the "you were signed out" notice only shows when it wasn't.
+  let signingOut = false;
+  const signOut = async () => {
+    signingOut = true;
+    try { await sb.auth.signOut(); } finally { setTimeout(() => { signingOut = false; }, 2000); }
+  };
 
   const ZONES_KEY = 'scoop.zones.v1';
   const SYNC_KEY = 'scoop.sync.v1';
@@ -568,6 +619,9 @@
 
   async function setSession(next) {
     const changed = uid() !== (next ? next.user.id : null);
+    // Signed out without asking (the session expired or was revoked): say so,
+    // instead of quietly turning into the signed-out app.
+    const dropped = changed && !next && !!profile && !signingOut;
     session = next;
     if (!changed && profile) return;
     profile = null;
@@ -585,6 +639,7 @@
     updateIdentity();
     if (profile) onProfileReady();
     else reloadLandmarks(); // signed out: clear them
+    if (dropped) toast('You were signed out. Sign in again to keep syncing · your map stays on this phone', 6000);
     if (S.currentSheet() === 'signinSheet') {
       if (profile) {
         S.closeSheet();
@@ -759,7 +814,7 @@
     cta,
     step === 0 ? h('span', { class: 'fine' }, 'Only hex ids, visit counts, visit times and walk totals are uploaded — never your GPS tracks. ' +
       'Hexes inside your privacy zones are never uploaded.') : null,
-    step === 2 ? h('button', { class: 'btn ghost', type: 'button', onclick: () => sb.auth.signOut() }, 'Use a different email') : null));
+    step === 2 ? h('button', { class: 'btn ghost', type: 'button', onclick: () => signOut() }, 'Use a different email') : null));
     cta.disabled = !valid();
   }
 
@@ -867,7 +922,7 @@
         h('button', { class: 'list-row danger', onclick: deleteAccount }, h('span', {}, 'Delete account'))),
       h('button', {
         class: 'btn outline',
-        onclick: async () => { await sb.auth.signOut(); S.closeSheet(); toast('Signed out · your map stays on this phone'); },
+        onclick: async () => { await signOut(); S.closeSheet(); toast('Signed out · your map stays on this phone'); },
       }, 'Sign out')));
   });
 
@@ -884,7 +939,7 @@
       check(await sb.rpc('delete_my_account'));
       syncState = { uid: null, cells: {}, walks: [] };
       saveSync();
-      await sb.auth.signOut();
+      await signOut();
       S.closeSheet();
       toast('Account deleted');
     } catch (err) {
