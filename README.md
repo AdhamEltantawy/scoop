@@ -100,7 +100,7 @@ Sign in with an emailed code to make Scoop social:
   from OpenStreetMap's administrative boundaries (looked up via the Overpass
   API, cached on the device, never drawn on the map). Where OSM has no
   districts, Scoop's own outlines in `districts.geojson` are used instead
-  (Greater Cairo and Giza so far). Hexes in those upload straight away, and the
+  (Greater Cairo and Giza, Alexandria, El Gouna and Hurghada so far). Hexes in those upload straight away, and the
   server fills in their country and city (learned from tagged hexes in the
   same district, or else in the same governorate). Elsewhere a hex waits for its OSM
   lookup, for up to 3 days. There is no "my district" to choose: the home
