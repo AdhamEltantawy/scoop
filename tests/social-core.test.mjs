@@ -543,3 +543,48 @@ test('GPX imports: last 7 days only, each walk once', () => {
   assert.match(core.gpxImportProblem(track(now - DAY), [{ start: now - DAY }], now), /already imported/);
   assert.match(core.gpxImportProblem([], [], now), /no points/);
 });
+
+// ---------- the home card ----------
+
+test('hexes going grey within three days are found, with the soonest day', () => {
+  const now = Date.UTC(2026, 10, 28, 12);
+  const entries = [
+    ['a', now - 58.5 * DAY], // grey in 1.5 days -> 2
+    ['b', now - 59.6 * DAY], // grey in 0.4 days -> 1
+    ['c', now - 56 * DAY], // not yet
+    ['d', now - 61 * DAY], // already grey
+    ['e', now - 10 * DAY],
+  ];
+  assert.deepEqual(core.fadingSoon(entries, now), { cells: ['a', 'b'], daysLeft: 1 });
+  assert.deepEqual(core.fadingSoon([], now), { cells: [], daysLeft: 0 });
+  assert.equal(core.inDays(0), 'today');
+  assert.equal(core.inDays(1), 'tomorrow');
+  assert.equal(core.inDays(3), 'in 3 days');
+});
+
+test('walking days this week count each day once, from Monday', () => {
+  const thu = new Date(2026, 10, 26, 18).getTime(); // Thursday
+  const at = (d, h) => new Date(2026, 10, d, h).getTime();
+  const starts = [at(22, 9), at(23, 8), at(23, 19), at(25, 7), at(26, 7), at(27, 7)];
+  // Sunday 22nd is last week; Mon 23rd twice; Wed 25th; Thu 26th; Fri 27th is in the future.
+  assert.equal(core.weekWalkDays(starts, thu), 3);
+  assert.equal(core.weekWalkDays([], thu), 0);
+});
+
+test('the home card: circle today, then just walked, fading, welcome back, else a loop', () => {
+  const now = new Date(2026, 10, 26, 15).getTime();
+  const circle = { session: 9, starts: new Date(2026, 10, 26, 19).getTime(), rsvp: null };
+  const base = { now, lastWalkStart: now - DAY };
+  assert.equal(core.pickHomeCard({ ...base, circle, justWalked: { end: now - 600000 }, fadingCount: 9 }), 'circle');
+  assert.equal(core.pickHomeCard({ ...base, circle: { ...circle, rsvp: 'out' }, justWalked: { end: now - 600000 } }), 'done');
+  assert.equal(core.pickHomeCard({ ...base, circle: { ...circle, starts: circle.starts + DAY } }), 'loop', 'only on the day');
+  assert.equal(core.pickHomeCard({ ...base, circle: { ...circle, starts: now - 3 * 3600000 } }), 'loop', 'gone two hours after');
+  assert.equal(core.pickHomeCard({ ...base, circle, dismissed: new Set(['circle:9']) }), 'loop');
+  assert.equal(core.pickHomeCard({ ...base, justWalked: { end: now - 2 * 3600000 }, fadingCount: 3 }), 'fading');
+  assert.equal(core.pickHomeCard({ ...base, fadingCount: 2 }), 'loop', 'two hexes is not worth a card');
+  assert.equal(core.pickHomeCard({ ...base, fadingCount: 5, dismissed: new Set(['fading']) }), 'loop');
+  assert.equal(core.pickHomeCard({ now, lastWalkStart: now - 6 * DAY }), 'back');
+  assert.equal(core.pickHomeCard({ now, lastWalkStart: now - 6 * DAY, dismissed: new Set(['back']) }), 'loop');
+  assert.equal(core.pickHomeCard({ now, lastWalkStart: null }), 'loop');
+  assert.equal(core.pickHomeCard({ ...base, justWalked: { end: now - 60000 }, dismissed: new Set([`done:${now - 60000}`]) }), 'loop');
+});

@@ -1,13 +1,19 @@
-/* Scoop home panel: two reasons to walk, every time you open the app.
+/* Scoop smart home: one card at the bottom of the map, picked for the moment.
  *
- * Signed in, in a known district, the card on top of the map shows the
- * district you're standing in (the average heat of its hexes against a 50%
- * weekly goal, your share, how many neighbours keep it warm, its landmarks
- * and the circles that welcome guests) and, if you're in one, your circle (km
- * together against its goal, its streak, the next walk). Where people walk is
- * on the map under both tabs; the panel marks your circle's meeting point.
- * Your own hexes, points and km² move to Me. Signed out or outside a district,
- * the card stays the stats it always was.
+ * First match wins (social-core.js: pickHomeCard):
+ *   1. your circle walks today      -> who's coming, I'm in / Can't make it
+ *   2. you just finished a walk     -> what you changed, and a reminder for next time
+ *   3. your hexes go grey in days   -> outlined on the map, with a loop through them
+ *   4. no walk for five days        -> a short loop from right here
+ *   5. otherwise                    -> a suggested loop (routes-core.js on OSM streets)
+ * Every card but the loop can be closed, and the next match takes its place.
+ *
+ * When the card suggests a loop, Start walk says so ("Start this loop · 20 min")
+ * and the loop stays on the map as a guide while you walk it.
+ *
+ * Signed in and in a known district, two pills replace the stats card at the
+ * top: this week's district matchup and your own walking days. Signed out, the
+ * stats card stays and the bottom card still works from what's on this phone.
  */
 (() => {
   'use strict';
@@ -15,246 +21,648 @@
   const S = window.scoop;
   const kit = window.scoopKit;
   const core = window.ScoopCore;
+  const R = window.ScoopRoutes;
   if (!S || !kit || !core || !window.h3) return;
 
   const { sb, check, h, fill, avatar } = kit;
   const $ = (id) => document.getElementById(id);
-  const FACE_KEY = 'scoop.homeFace.v1';
-  const WARMTH_REFRESH_MS = 5 * 60000;
-  const COOL_NEAR_METERS = 800;
   const DAY = 86400000;
+  const KEY = {
+    minutes: 'scoop.loopMinutes.v1',
+    aim: 'scoop.weekAim.v1',
+    dismissed: 'scoop.homeDismissed.v1',
+    remind: 'scoop.walkRemind.v1',
+  };
+  const MINUTES = [15, 20, 30];
+  const AIMS = [2, 3, 4, 5, 7];
+  const WARMTH_REFRESH_MS = 5 * 60000;
+  const FADE_NEAR_M = 1500;
+  const REPLAN_AFTER_M = 150;
+  const REMIND_ID = 7999998;
+  const LN = S.LocalNotifications;
 
-  let face = 'place';
-  try { face = localStorage.getItem(FACE_KEY) === 'people' ? 'people' : 'place'; } catch (e) { /* place */ }
-  /** district_warmth() for the district you're in, plus which district it is and who welcomes guests there. */
+  const load = (k, fallback) => {
+    try { const raw = localStorage.getItem(k); return raw === null ? fallback : JSON.parse(raw); } catch (e) { return fallback; }
+  };
+  const save = (k, v) => {
+    try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* fine */ }
+  };
+  const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+  const css = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+  // Small stroke icons (static markup).
+  const ICONS = {
+    route: '<circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3.5 3.5 0 000-7H9a3.5 3.5 0 010-7h6.5"/>',
+    flame: '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.1 0-3.4 2.4-5.4 3.6-8.4.9 1.8 2 2.8 3.2 3.2-.3-2.4.5-4.6 2.2-6.7.6 3.6 4 5.9 4 10.6 0 4.3-2.8 7.4-6.5 7.4z"/>',
+    hex: '<path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5z" stroke-dasharray="3 2.5"/>',
+    clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    redo: '<path d="M20 11a8 8 0 00-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0014.3 4.9L20 16M20 20v-4h-4"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  };
+  function icon(name) {
+    const span = document.createElement('span');
+    span.className = 'hs-icon';
+    span.setAttribute('aria-hidden', 'true');
+    span.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[name]}</svg>`;
+    return span;
+  }
+
+  // ---------- state ----------
+
+  /** district_warmth() and district_matchup() for the district you're in. */
   let warmth = null;
   let warmthAt = 0;
-  let loading = false;
+  let loadingWarmth = false;
+  /** The planned loops: { key, mode, minutes, start, loops, idx, fading } */
+  let plan = null;
+  let planning = null; // key being planned
+  let planFailedKey = null;
+  let historyVersion = 0;
+  let seedBump = 0;
+  /** The walk you just finished, for the done card. */
+  let justWalked = null;
+  /** Warmth when the walk started, to say what it changed. */
+  let warmthBefore = null;
+  /** The loop you set off on: drawn as a guide while you walk. */
+  let guide = null;
+  const fitted = new Set();
 
-  /**
-   * Where you are, for the panel: your district, or where OSM has none the
-   * city-level area (El Gouna: Red Sea). Null before the first fix, or when
-   * neither is known: the card stays the stats it always was, rather than
-   * claiming a place you aren't in.
-   */
+  const circles = () => (window.scoopCircles ? window.scoopCircles.circles : []);
+  const minutesPref = () => (MINUTES.includes(load(KEY.minutes, 20)) ? load(KEY.minutes, 20) : 20);
+
+  function dismissed() {
+    const all = load(KEY.dismissed, {});
+    const now = Date.now();
+    let changed = false;
+    for (const [k, until] of Object.entries(all)) if (until < now) { delete all[k]; changed = true; }
+    if (changed) save(KEY.dismissed, all);
+    return new Set(Object.keys(all));
+  }
+  function dismiss(key, forMs) {
+    const all = load(KEY.dismissed, {});
+    all[key] = Date.now() + forMs;
+    save(KEY.dismissed, all);
+    render();
+  }
+  const endOfToday = () => { const d = new Date(); d.setHours(23, 59, 59, 999); return d.getTime() - Date.now(); };
+
+  // ---------- warmth and matchup ----------
+
   function currentDistrict() {
     const here = kit.place();
     return here && here.id && here.name ? { id: here.id, name: here.name, kind: here.kind } : null;
   }
 
-  const circles = () => (window.scoopCircles ? window.scoopCircles.circles : []);
-
   async function loadWarmth(force = false) {
-    if (!kit.profile || loading) return;
+    if (!kit.profile || loadingWarmth) return;
     const d = currentDistrict();
     if (!d) { warmth = null; render(); return; }
     if (!force && warmth && warmth.district.id === d.id && Date.now() - warmthAt < WARMTH_REFRESH_MS) { render(); return; }
-    loading = true;
+    loadingWarmth = true;
     try {
-      const [[r], guests] = await Promise.all([
+      const [[r], matchup] = await Promise.all([
         sb.rpc('district_warmth', { district: d.id }).then(check),
-        // Circles that welcome guests here: size and schedule, never where they meet.
-        d.kind === 'city' ? [] : sb.rpc('circles_near', { district: d.id }).then(check).catch(() => []),
+        d.kind === 'city' ? null : sb.rpc('district_matchup', { district: d.id }).then(check).then((rows) => rows[0] || null).catch(() => null),
       ]);
-      warmth = { ...r, district: d, guests: guests.length };
+      warmth = { ...r, district: d, matchup };
       ['hexes', 'warm', 'pct', 'mine_warm', 'mine_week', 'explorers'].forEach((k) => { warmth[k] = Number(warmth[k]) || 0; });
-      // Nobody has walked here yet: the panel still shows, at 0%, with a
-      // reason to be the first (it used to fall back to the old stats card).
       warmthAt = Date.now();
     } catch (err) {
-      // Offline: keep what we had (or the old stats card).
+      // Offline: keep what we had.
     } finally {
-      loading = false;
+      loadingWarmth = false;
     }
     render();
-    // You walked into another district while this was loading: catch up.
     const now = currentDistrict();
     if (now && now.id !== d.id) loadWarmth(true);
   }
 
-  /** Days until the week's Sunday-night finish. */
-  function daysToSunday() {
-    const now = new Date();
-    const sunday = new Date(now);
-    sunday.setDate(now.getDate() + ((7 - now.getDay()) % 7));
-    sunday.setHours(23, 59, 0, 0);
-    return Math.max(0, Math.ceil((sunday - now) / DAY));
-  }
+  // ---------- what's around you ----------
 
-  /** Your hexes near you that are cooling (walked 30–60 days ago). */
-  function coolingNear() {
-    const pos = S.position();
-    if (!pos) return [];
+  const here = () => { const p = S.position(); return p ? p.latlng : null; };
+
+  /** Your hexes within reach that go grey in the next few days. */
+  function fadingNear() {
+    const pos = here();
+    if (!pos) return { cells: [], daysLeft: 0 };
     const now = Date.now();
-    const out = [];
+    const soon = [];
     for (const [cell, t] of S.lastSeen) {
-      const age = now - t;
-      if (age < 30 * DAY || age > 60 * DAY) continue;
+      const age = (now - t) / DAY;
+      if (age < core.GREY_AFTER_DAYS - core.FADE_SOON_DAYS || age > core.GREY_AFTER_DAYS) continue;
+      if (kit.isHidden(cell)) continue;
       const [lat, lng] = h3.cellToLatLng(cell);
-      if (kit.distance(pos.latlng, { lat, lng }) <= COOL_NEAR_METERS) out.push(cell);
+      if (kit.distance(pos, { lat, lng }) <= FADE_NEAR_M) soon.push([cell, t]);
     }
-    return out;
+    return core.fadingSoon(soon, now);
   }
 
-  function showCells(cells) {
-    const pts = cells.map((c) => h3.cellToLatLng(c));
-    if (pts.length) S.map.fitBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 17 });
+  /** Your next circle walk, as pickHomeCard wants it. */
+  function nextCircle() {
+    const list = circles().filter((c) => c.next).sort((a, b) => a.next.starts - b.next.starts);
+    const c = list[0];
+    if (!c) return null;
+    const mine = (c.next.people || []).find((p) => p.id === kit.uid());
+    return { c, session: c.next.id, starts: c.next.starts, rsvp: mine ? mine.rsvp : null };
   }
 
-  // Everyone's warmth is on the map whichever tab is open (and with no panel
-  // at all): social.js draws it, and Settings turns it off.
+  function pick() {
+    const now = Date.now();
+    const circle = nextCircle();
+    const fading = fadingNear();
+    const lastWalk = S.walks.length ? S.walks[S.walks.length - 1] : null;
+    const kind = core.pickHomeCard({
+      now, circle, justWalked, fadingCount: fading.cells.length,
+      lastWalkStart: lastWalk ? lastWalk.start : null, dismissed: dismissed(),
+    });
+    return { kind, circle, fading };
+  }
 
-  // Your circle's meeting point, outlined in the circle colour. Only your own
-  // circles: a circle that welcomes guests never shows where it meets.
+  // ---------- planning loops ----------
+
+  const status = (cell) => R.cellStatus(S.lastSeen.get(cell), Date.now());
+  const modeOf = (kind) => (kind === 'fading' ? 'fading' : kind === 'back' ? 'back' : 'loop');
+  const minutesFor = (mode) => (mode === 'back' ? 15 : mode === 'fading' ? 30 : minutesPref());
+
+  function planKey(mode, pos) {
+    return [mode, minutesFor(mode), seedBump, historyVersion, h3.latLngToCell(pos.lat, pos.lng, 9)].join('|');
+  }
+
+  /** Make sure loops are planned (or being planned) for this card. */
+  function ensurePlan(kind, fading) {
+    if (!R || !window.ScoopStreets) return;
+    const pos = here();
+    if (!pos) return;
+    const mode = modeOf(kind);
+    if (plan && plan.mode === mode && plan.minutes === minutesFor(mode) && plan.version === historyVersion
+      && plan.seed === seedBump && kit.distance(plan.start, pos) < REPLAN_AFTER_M) return;
+    const key = planKey(mode, pos);
+    if (planning === key || planFailedKey === key) return;
+    planning = key;
+    const minutes = minutesFor(mode);
+    const fadingSet = new Set(mode === 'fading' ? fading.cells : []);
+    (async () => {
+      let loops = [];
+      try {
+        const graph = await window.ScoopStreets.graphNear(pos, minutes * R.WALK_M_PER_MIN * 0.5 + 300);
+        if (graph && planning === key) {
+          await new Promise((r) => setTimeout(r, 30)); // let the "planning" card paint first
+          const st = fadingSet.size ? (c) => (fadingSet.has(c) ? 'cooling' : status(c)) : status;
+          loops = R.suggestLoops(graph, pos, st, { minutes, seed: 1 + seedBump, tries: 300, hidden: (c) => kit.isHidden(c) });
+        }
+      } catch (err) {
+        loops = [];
+      }
+      if (planning !== key) return;
+      planning = null;
+      if (loops.length) {
+        plan = { key, mode, minutes, start: pos, loops, idx: 0, version: historyVersion, seed: seedBump, fading: [...fadingSet] };
+        planFailedKey = null;
+      } else {
+        planFailedKey = key;
+        if (plan && plan.mode === mode) plan = null;
+      }
+      render();
+    })();
+  }
+
+  const planFor = (kind) => (plan && plan.mode === modeOf(kind) && plan.minutes === minutesFor(modeOf(kind)) ? plan : null);
+  const loopOf = (kind) => { const p = planFor(kind); return p ? p.loops[p.idx] : null; };
+  const loopLine = (l) => `${Math.round(l.minutes)} min · ${(l.length / 1000).toFixed(1)} km`;
+  const isPlanning = (kind) => !!planning && planning.startsWith(modeOf(kind) + '|');
+
+  /** How much of your district's warmth a loop could add: hexes in the district it would warm for you. */
+  function districtGain(l) {
+    if (!warmth || !warmth.hexes || !l || !kit.districtOf) return 0;
+    let n = 0;
+    for (const c of l.cells) {
+      if (status(c) === 'warm') continue;
+      const [lat, lng] = h3.cellToLatLng(c);
+      const d = kit.districtOf({ lat, lng });
+      if (d && d.id === warmth.district.id) n++;
+    }
+    return Math.round((n / warmth.hexes) * 100);
+  }
+
+  // ---------- map: the loop, fading hexes, meeting points ----------
+
+  let planLayer = null;
   let meetLayer = null;
+  function drawPlan(kind, fading) {
+    if (!planLayer) planLayer = L.layerGroup([], { pane: 'walk' }).addTo(S.map);
+    planLayer.clearLayers();
+    const you = css('--you', '#2B62E8');
+    const ember = css('--accent', '#D23F1C');
+    const surface = css('--surface', '#FFFFFF');
+    const line = (pts) => {
+      L.polyline(pts, { pane: 'walk', color: surface, weight: 9, opacity: 0.95, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(planLayer);
+      L.polyline(pts, { pane: 'walk', color: you, weight: 5, opacity: 0.95, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(planLayer);
+    };
+    if (S.walking()) {
+      if (guide) line(guide);
+      return;
+    }
+    if (!document.body.classList.contains('smart-on')) return;
+    if (kind === 'fading' && fading.cells.length) {
+      S.hexLayer(fading.cells, { pane: 'walk', color: ember, weight: 2.5, dashArray: '5 4', fill: false, interactive: false }).addTo(planLayer);
+    }
+    const l = loopOf(kind);
+    if (!l || kind === 'circle' || kind === 'done') return;
+    const fresh = l.cells.filter((c) => status(c) === 'new');
+    const cooling = l.cells.filter((c) => status(c) === 'cooling');
+    if (fresh.length) S.hexLayer(fresh, { pane: 'walk', color: you, weight: 1.5, dashArray: '3 3', fillColor: you, fillOpacity: 0.1, interactive: false }).addTo(planLayer);
+    if (cooling.length) S.hexLayer(cooling, { pane: 'walk', color: ember, weight: 2.5, fill: false, interactive: false }).addTo(planLayer);
+    line(l.points);
+  }
+
   function drawMeetingPoints() {
     if (!meetLayer) meetLayer = L.layerGroup().addTo(S.map);
     meetLayer.clearLayers();
-    if (!warmth || !kit.profile) return;
+    if (!kit.profile) return;
+    const color = css('--friend', '#12805C');
     for (const c of circles()) {
       if (!c.meet_cell || kit.isHidden(c.meet_cell)) continue;
-      const color = getComputedStyle(document.documentElement).getPropertyValue('--friend').trim() || '#12805C';
       L.polygon(h3.cellToBoundary(c.meet_cell), { weight: 3, color, fillColor: color, fillOpacity: 0.2, interactive: false })
         .bindTooltip(c.name || 'Circle', { permanent: true, direction: 'top', className: 'meet-tip' })
         .addTo(meetLayer);
     }
   }
 
-  function syncMap() {
-    drawMeetingPoints();
+  /** Fit the map to the loop (or the fading hexes), clear of the pills and the sheet. */
+  function fitTo(points) {
+    if (!points.length) return;
+    const sheet = $('homeSheet');
+    const bottom = sheet && !sheet.hidden ? sheet.getBoundingClientRect().height : 120;
+    S.stopFollowing();
+    S.map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [28, 90], paddingBottomRight: [28, bottom + 28], maxZoom: 17 });
+  }
+  function fitCard(kind, fading) {
+    const l = loopOf(kind);
+    const pts = l ? l.points.slice() : [];
+    if (kind === 'fading') for (const c of fading.cells) pts.push(h3.cellToLatLng(c));
+    fitTo(pts);
   }
 
-  function setFace(f) {
-    face = f;
-    try { localStorage.setItem(FACE_KEY, f); } catch (e) { /* fine */ }
-    syncMap();
+  // ---------- reminders after a walk (Android app) ----------
+
+  async function setReminder(at, label) {
+    if (!LN) return;
+    try {
+      let perm = await LN.checkPermissions();
+      if (perm.display !== 'granted') perm = await LN.requestPermissions();
+      if (perm.display !== 'granted') {
+        S.toast('Allow notifications for Scoop in Android settings to get reminders', 4000);
+        return;
+      }
+      const where = warmth ? warmth.district.name : null;
+      await LN.schedule({ notifications: [{
+        id: REMIND_ID, title: 'Time for a walk?',
+        body: where ? `${where} could use a walk. Tap to start.` : 'Same time as your last walk. Tap to start.',
+        schedule: { at: new Date(at), allowWhileIdle: true }, extra: { kind: 'walk-remind' },
+      }] });
+      save(KEY.remind, { at, label });
+      S.toast(`Reminder set · ${label}`);
+    } catch (err) {
+      S.toast("Couldn't set the reminder");
+    }
     render();
   }
-
-  function placeFace(w) {
-    const youShare = w.hexes ? Math.round((w.mine_warm / w.hexes) * 100) : 0;
-    const others = Math.max(0, w.pct - youShare);
-    const isNew = S.walks.length < 3;
-    const p = kit.pulse();
-    const here = p && p.district === w.district.id ? p : null;
-    const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-    const marks = here ? Number(here.landmarks) || 0 : 0;
-    const cafes = here ? Number(here.cafes) || 0 : 0;
-    const going = [
-      marks ? plural(marks, 'landmark', 'landmarks') : null,
-      cafes ? plural(cafes, 'café', 'cafés') : null,
-    ].filter(Boolean).join(' · ');
-    return h('div', { class: 'home-face' },
-      h('div', { class: 'home-big' }, h('b', {}, `${w.pct}%`), h('span', {}, `warm · goal ${core.WARMTH_GOAL}% by Sunday`)),
-      h('div', { class: 'home-bar', role: 'img', 'aria-label': `${w.pct}% warm, ${youShare}% from you` },
-        h('span', { class: 'shared', style: `width:${others}%` }), h('span', { class: 'you', style: `width:${youShare}%` }),
-        h('i', { class: 'goal', style: `left:${core.WARMTH_GOAL}%` })),
-      h('div', { class: 'home-line' },
-        h('span', {}, h('b', {}, `You: ${w.mine_week.toLocaleString()} hex${w.mine_week === 1 ? '' : 'es'} this week`), isNew ? ' · new here' : ''),
-        h('span', {}, h('b', {}, w.explorers.toLocaleString()), ` neighbour${w.explorers === 1 ? '' : 's'}`)),
-      going || w.guests ? h('div', { class: 'home-line' },
-        h('span', {}, going),
-        w.guests ? h('button', { type: 'button', class: 'home-link', onclick: () => window.scoopCircles && window.scoopCircles.openIntro() },
-          `🤝 ${plural(w.guests, 'circle welcomes', 'circles welcome')} guests`) : null) : null);
+  async function clearReminder() {
+    save(KEY.remind, null);
+    if (LN) await LN.cancel({ notifications: [{ id: REMIND_ID }] }).catch(() => {});
+    render();
+  }
+  if (LN) {
+    LN.addListener('localNotificationActionPerformed', (e) => {
+      const x = (e.notification && e.notification.extra) || {};
+      if (x.kind !== 'walk-remind') return;
+      save(KEY.remind, null);
+      if (!S.walking()) S.startWalk();
+    }).catch(() => {});
   }
 
-  function peopleFace(c) {
-    const done = c.week_km > 0;
+  // ---------- the cards ----------
+
+  function closeBtn(key, forMs) {
+    return h('button', { type: 'button', class: 'hs-close', 'aria-label': 'Hide this card', onclick: () => dismiss(key, forMs) }, icon('close'));
+  }
+
+  function eyebrow(cls, ic, text, extra) {
+    return h('div', { class: 'hs-top' }, h('span', { class: `hs-eyebrow ${cls}` }, ic ? icon(ic) : h('span', { class: 'hs-dot' }), h('span', { dir: 'auto' }, text)), extra || null);
+  }
+
+  function minutesSeg() {
+    const m = minutesPref();
+    return h('div', { class: 'hs-seg', role: 'group', 'aria-label': 'Time you have' },
+      MINUTES.map((x) => h('button', {
+        type: 'button', 'aria-pressed': String(x === m),
+        onclick: () => { save(KEY.minutes, x); seedBump = 0; fitted.delete('loop'); render(); },
+      }, `${x} min`)));
+  }
+
+  function loopRows(l) {
+    const rows = [];
+    if (l.counts.cooling) rows.push(h('span', { class: 'hs-row' }, icon('flame'), `Rewarms ${plural(l.counts.cooling, 'cooling hex', 'cooling hexes')}`));
+    if (l.counts.faded) rows.push(h('span', { class: 'hs-row' }, icon('flame'), `Brings back ${plural(l.counts.faded, 'grey hex', 'grey hexes')}`));
+    if (l.counts.new) rows.push(h('span', { class: 'hs-row new' }, icon('hex'), `${plural(l.counts.new, 'hex', 'hexes')} you've never walked`));
+    if (!rows.length) rows.push(h('span', { class: 'hs-row' }, icon('route'), 'Streets you walked lately'));
+    return h('div', { class: 'hs-rows' }, rows);
+  }
+
+  function gainBox(l) {
+    const gain = districtGain(l);
+    if (!warmth || gain < 1) return null;
+    const base = Math.min(100, warmth.pct);
+    return h('div', { class: 'hs-gain' },
+      h('div', { class: 'hs-gain-top' }, h('span', { dir: 'auto' }, `This loop could take ${warmth.district.name}`),
+        h('b', {}, `${base}% → `, h('span', { class: 'you' }, `up to ${Math.min(100, base + gain)}%`))),
+      h('div', { class: 'hs-bar', role: 'img', 'aria-label': `${warmth.district.name} is ${base}% warm; this loop could add up to ${gain}%. Goal ${core.WARMTH_GOAL}%.` },
+        h('span', { class: 'shared', style: `width:${base}%` }), h('span', { class: 'gain', style: `width:${Math.min(gain, 100 - base)}%` }),
+        h('i', { class: 'goal', style: `left:${core.WARMTH_GOAL}%` })));
+  }
+
+  function anotherRoute(kind, label) {
+    const p = planFor(kind);
+    return h('button', {
+      type: 'button', class: 'hs-link',
+      onclick: () => {
+        if (p && p.idx < p.loops.length - 1) { p.idx++; render(); fitCard(kind, { cells: p.fading.length ? p.fading : [] }); return; }
+        seedBump++; // plan a fresh set
+        fitted.delete(kind);
+        render();
+      },
+    }, icon('redo'), label || 'Another route', p ? h('span', { class: 'hs-count' }, `${p.idx + 1} of ${p.loops.length}`) : null);
+  }
+
+  function waiting(text) {
+    return h('div', { class: 'hs-wait', role: 'status' }, h('span', { class: 'hs-spin', 'aria-hidden': 'true' }), text);
+  }
+
+  function loopCard() {
+    const l = loopOf('loop');
+    return h('div', { class: 'hs-card' },
+      eyebrow('you', 'route', 'Suggested for you', minutesSeg()),
+      l ? [
+        h('div', { class: 'hs-title-row' }, h('b', { class: 'hs-title' }, `${Math.round(l.minutes)}-minute loop`), h('span', { class: 'hs-km' }, `${(l.length / 1000).toFixed(1)} km`)),
+        loopRows(l),
+        gainBox(l),
+        anotherRoute('loop'),
+      ] : waiting('Planning loops on the streets around you…'));
+  }
+
+  function backCard() {
+    const l = loopOf('back');
+    const now = Date.now();
+    let warm = 0;
+    for (const t of S.lastSeen.values()) if (now - t < 30 * DAY) warm++;
+    const kept = warm ? `Your map kept everything: ${plural(warm, 'hex is', 'hexes are')} still warm.` : `Your map kept all ${plural(S.visited.size, 'hex', 'hexes')}.`;
+    return h('div', { class: 'hs-card' },
+      eyebrow('you', null, 'Welcome back', closeBtn('back', endOfToday())),
+      h('b', { class: 'hs-title' }, 'A short loop from right here'),
+      h('p', { class: 'hs-sub' }, l ? `${Math.round(l.minutes)} minutes, ${(l.length / 1000).toFixed(1)} km${l.counts.new ? `, ${plural(l.counts.new, 'hex', 'hexes')} you've never walked` : ''}. ${kept}` : kept),
+      l ? anotherRoute('back', 'Other routes') : isPlanning('back') ? waiting('Planning a short loop…') : null);
+  }
+
+  function fadingCard(fading) {
+    const l = loopOf('fading');
+    const n = fading.cells.length;
+    const when = core.inDays(fading.daysLeft);
+    return h('div', { class: 'hs-card' },
+      eyebrow('ember', 'clock', `Going grey ${when}`, closeBtn('fading', 7 * DAY)),
+      h('b', { class: 'hs-title' }, `${plural(n, 'of your hexes goes', 'of your hexes go')} grey ${when}`),
+      h('p', { class: 'hs-sub' }, `You last walked ${n === 1 ? 'it' : 'them'} about 8 weeks ago. ${n === 1 ? "It's" : "They're"} outlined on the map.`
+        + (l && l.counts.cooling ? ` This ${Math.round(l.minutes)}-minute loop rewarms ${l.counts.cooling >= n ? (n === 1 ? 'it' : `all ${n}`) : l.counts.cooling}.` : '')),
+      h('div', { class: 'hs-actions' },
+        h('button', { type: 'button', class: 'hs-link', onclick: () => fitCard('fading', fading) }, icon('eye'), 'Show on the map'),
+        l ? null : isPlanning('fading') ? waiting('Planning a loop through them…') : null));
+  }
+
+  function doneCard() {
+    const w = justWalked;
+    const mins = Math.max(1, Math.round((w.end - w.start) / 60000));
+    const after = warmth && w.districtId === warmth.district.id ? warmth.pct : null;
+    const changed = w.before !== null && after !== null && after > w.before;
+    const title = changed ? `You warmed ${w.districtName} from ${w.before}% to ${after}%`
+      : `You warmed ${plural(w.newCells + w.warmed, 'hex', 'hexes')} on ${w.km.toFixed(1)} km`;
+    const reminder = load(KEY.remind, null);
+    const live = reminder && reminder.at > Date.now() ? reminder : null;
+    const start = new Date(w.start);
+    const at = (days) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(start.getHours(), start.getMinutes(), 0, 0); return d.getTime(); };
+    const chips = [
+      { at: at(1), label: `Tomorrow, ${time(at(1))}` },
+      { at: at(2), label: `${new Date(at(2)).toLocaleDateString([], { weekday: 'short' })}, ${time(at(2))}` },
+    ];
+    return h('div', { class: 'hs-card' },
+      eyebrow('pine', 'check', `Walk done · ${mins} min · ${w.km.toFixed(1)} km`, closeBtn(`done:${w.end}`, DAY)),
+      h('b', { class: 'hs-title', dir: 'auto' }, title),
+      changed ? h('div', { class: 'hs-bar', role: 'img', 'aria-label': `${w.districtName} went from ${w.before}% to ${after}% warm. Goal ${core.WARMTH_GOAL}%.` },
+        h('span', { class: 'shared', style: `width:${Math.min(100, w.before)}%` }), h('span', { class: 'you', style: `width:${Math.min(100 - w.before, after - w.before)}%` }),
+        h('i', { class: 'goal', style: `left:${core.WARMTH_GOAL}%` })) : null,
+      h('div', { class: 'hs-tiles' },
+        h('div', { class: 'hs-tile you' }, h('b', {}, `+${w.newCells.toLocaleString()}`), h('span', {}, 'new hexes')),
+        h('div', { class: 'hs-tile ember' }, h('b', {}, w.warmed.toLocaleString()), h('span', {}, 'warmed back up')),
+        h('div', { class: 'hs-tile' }, h('b', {}, `+${Math.round(w.points || 0).toLocaleString()}`), h('span', {}, 'points'))),
+      LN ? h('div', { class: 'hs-remind' },
+        h('span', { class: 'hs-remind-title' }, live ? 'Reminder set. One nudge, then we leave it.' : 'Same time again?'),
+        h('div', { class: 'hs-chips' }, chips.map((c) => {
+          const on = !!live && Math.abs(live.at - c.at) < 60000;
+          return h('button', { type: 'button', class: 'hs-chip', 'aria-pressed': String(on), onclick: () => (on ? clearReminder() : setReminder(c.at, c.label)) },
+            on ? icon('check') : null, c.label);
+        }))) : null);
+  }
+
+  async function rsvp(c, answer) {
+    try {
+      check(await sb.rpc('rsvp', { session: c.next.id, answer }));
+      if (window.scoopCircles) await window.scoopCircles.reload();
+      if (answer === 'out') S.toast(`Told ${c.name} you can't make it`);
+    } catch (err) {
+      kit.fail(err);
+    }
+  }
+
+  function circleCard(info) {
+    const c = info.c;
+    const others = core.whoIsIn(c.next.people, kit.uid());
+    const inIt = info.rsvp === 'in' || info.rsvp === 'omw';
+    const who = others.length ? `${core.nameList(others)} ${others.length === 1 ? 'is' : 'are'} in` : 'Nobody has said yet';
     const pct = Math.min(100, (c.week_km / c.goal_km) * 100);
-    const weekNo = done ? Math.max(1, c.streak) : c.streak + 1;
-    return h('div', { class: 'home-face' },
-      h('div', { class: 'home-people' },
+    return h('div', { class: 'hs-card' },
+      eyebrow('pine', null, 'Your circle walks today', closeBtn(`circle:${info.session}`, endOfToday())),
+      h('div', { class: 'hs-head' },
+        h('b', { class: 'hs-title', dir: 'auto' }, `${c.name} · ${time(c.next.starts)}`),
+        h('p', { class: 'hs-sub', dir: 'auto' }, `Meet at ${c.meet_label || c.district_name || 'the meeting point'}`)),
+      h('div', { class: 'hs-people' },
         h('span', { class: 'avatars' }, c.members.slice(0, 5).map((m) => avatar(m.name, m.me ? 'me sm' : 'friend sm'))),
-        h('span', { class: 'sub' }, done ? `Week ${weekNo} done ✓` : `Week ${weekNo} · nobody’s walked yet`)),
-      h('div', { class: 'home-bar', role: 'img', 'aria-label': `${Math.round(pct)}% of the weekly goal` },
-        h('span', { class: 'together', style: `width:${pct}%` })),
-      h('div', { class: 'home-line' },
-        h('span', {}, h('b', {}, `${Math.round(c.week_km * 10) / 10}`), ` of ${c.goal_km} km together`),
-        h('span', {}, done ? `Circle streak · ${c.streak} week${c.streak === 1 ? '' : 's'}`
-          : c.next ? `First walk · ${new Date(c.next.starts).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : 'No walk booked')));
+        h('span', { dir: 'auto' }, inIt ? (others.length ? `You, ${core.nameList(others)} are in` : "You're in") : who)),
+      h('div', { class: 'hs-progress' },
+        h('div', { class: 'hs-bar', role: 'img', 'aria-label': `${Math.round(pct)}% of the weekly goal` }, h('span', { class: 'together', style: `width:${pct}%` })),
+        h('div', { class: 'hs-line' }, h('span', {}, h('b', {}, `${Math.round(c.week_km * 10) / 10}`), ` of ${c.goal_km} km together`),
+          c.streak ? h('span', {}, `${c.streak}-week streak`) : null)),
+      h('div', { class: 'hs-actions' },
+        inIt
+          ? h('button', { type: 'button', class: 'btn sm friend', onclick: () => window.scoopCircles && window.scoopCircles.openIntro() }, 'Open circle')
+          : h('button', { type: 'button', class: 'btn sm friend', onclick: () => rsvp(c, 'in') }, "I'm in"),
+        inIt ? null : h('button', { type: 'button', class: 'btn sm ghost', onclick: () => rsvp(c, 'out') }, "Can't make it")));
   }
 
-  /** One line under the panel: something to go and do. */
-  function banner(w, c) {
-    if (face === 'people' && c) {
-      if (!c.next) {
-        return bannerRow('🤝', 'Same time next week?', `${core.circleSchedule(c.weekday, c.at_time)} · ${c.meet_label || c.district_name || ''}`,
-          'Book', async () => {
-            try {
-              check(await sb.rpc('book_next', { circle: c.id }));
-              await window.scoopCircles.reload();
-            } catch (err) {
-              kit.fail(err);
-            }
-          });
-      }
-      const others = core.whoIsIn(c.next.people, kit.uid());
-      return bannerRow('🤝', `${c.name} · ${core.walkWhen(c.next.starts) || new Date(c.next.starts).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`,
-        others.length ? `${core.nameList(others)} ${others.length === 1 ? 'is' : 'are'} in` : 'Say if you’re coming',
-        'Open', () => window.scoopCircles.openIntro());
+  // ---------- top pills ----------
+
+  function pills() {
+    const out = [];
+    if (warmth) {
+      const mu = warmth.matchup;
+      const pct = mu && Number.isFinite(Number(mu.pct)) ? Number(mu.pct) : warmth.pct;
+      const name = warmth.district.name;
+      out.push(mu && mu.rival
+        ? h('span', { class: 'hs-pill', role: 'img', 'aria-label': `This week's matchup: ${name} ${pct}% warm, ${mu.rival_name || 'rival'} ${mu.rival_pct}%` },
+          h('span', { class: 'hs-dot ember' }), h('span', { class: 'nm', dir: 'auto' }, name), h('b', { class: 'us' }, String(pct)),
+          h('span', { 'aria-hidden': 'true' }, '–'), h('b', {}, String(mu.rival_pct)), h('span', { class: 'nm', dir: 'auto' }, mu.rival_name || 'Rival'))
+        : h('span', { class: 'hs-pill', role: 'img', 'aria-label': `${name} is ${pct}% warm; the goal is ${core.WARMTH_GOAL}% by Sunday` },
+          h('span', { class: 'hs-dot ember' }), h('span', { class: 'nm', dir: 'auto' }, name), h('b', { class: 'us' }, `${pct}%`),
+          h('span', {}, `· goal ${core.WARMTH_GOAL}%`)));
     }
-    if (!w.hexes) {
-      return bannerRow('🏁', `Be the first to warm ${w.district.name}`,
-        'Nobody has walked here yet. Every hex you walk counts', null, null);
-    }
-    const cooling = coolingNear();
-    if (cooling.length) {
-      return bannerRow('🔥', `${cooling.length} of your hexes near you are cooling`, 'Walk them this week to warm them back up', 'Show', () => showCells(cooling));
-    }
-    if (w.pct < core.WARMTH_GOAL) {
-      const days = daysToSunday();
-      return bannerRow('🏁', `${w.district.name} is ${core.WARMTH_GOAL - w.pct} points off its goal`,
-        `${days} day${days === 1 ? '' : 's'} left`, null, null);
-    }
-    return bannerRow('🏁', `${w.district.name} is past its goal`, 'Keep it warm through Sunday night', null, null);
+    const aim = AIMS.includes(load(KEY.aim, 3)) ? load(KEY.aim, 3) : 3;
+    const days = core.weekWalkDays(S.walks.map((w) => w.start), Date.now());
+    out.push(h('button', {
+      type: 'button', class: 'hs-pill week',
+      'aria-label': `You walked ${days} of your ${aim} days this week. Tap to change your aim.`,
+      onclick: () => {
+        const next = AIMS[(AIMS.indexOf(aim) + 1) % AIMS.length];
+        save(KEY.aim, next);
+        S.toast(`Aim: ${next} walking days a week`);
+        render();
+      },
+    }, h('span', { class: 'hs-week' }, Array.from({ length: aim }, (_, i) => h('i', { class: i < days ? 'on' : '' }))),
+    `${days} of ${aim} days`));
+    return h('div', { class: 'hs-pills' }, out);
   }
 
-  function bannerRow(icon, title, sub, cta, act) {
-    return h('div', { class: 'home-banner' },
-      h('span', { class: 'icon', 'aria-hidden': 'true' }, icon),
-      h('div', {}, h('b', { dir: 'auto' }, title), sub ? h('small', { dir: 'auto' }, sub) : null),
-      cta ? h('button', { class: 'btn sm', onclick: act }, cta) : null);
+  // ---------- Start walk's caption ----------
+
+  function caption(kind) {
+    const l = loopOf(kind);
+    if (!l) return null;
+    if (kind === 'loop' || kind === 'back') return { label: 'Start this loop', sub: loopLine(l) };
+    if (kind === 'fading') return { label: 'Walk them back', sub: loopLine(l) };
+    return null;
   }
+  function setCaption(cap) {
+    const btn = $('btnWalk');
+    if (!btn) return;
+    btn.classList.toggle('has-plan', !!cap);
+    $('walkPlanLabel').textContent = cap ? cap.label : '';
+    $('walkPlanSub').textContent = cap ? cap.sub : '';
+  }
+
+  // ---------- render ----------
 
   function render() {
     const panel = $('homePanel');
-    if (!panel) return;
-    const w = warmth && kit.profile ? warmth : null;
-    document.body.classList.toggle('home-on', !!w);
-    if (!w) {
-      fill(panel);
-      syncMap();
+    const sheet = $('homeSheet');
+    if (!panel || !sheet) return;
+    const idle = document.body.dataset.phase === 'idle' && !S.walking();
+
+    // Top: pills in place of the stats card, signed in and in a known district.
+    const pillsOn = !!(warmth && kit.profile);
+    document.body.classList.toggle('home-on', pillsOn);
+    if (pillsOn) fill(panel, pills());
+    else fill(panel);
+
+    if (!idle) {
+      document.body.classList.remove('smart-on');
+      sheet.hidden = true;
+      setCaption(null);
+      drawPlan(null, { cells: [] });
+      drawMeetingPoints();
       return;
     }
-    const c = circles()[0] || null;
-    if (face === 'people' && !c) face = 'place';
-    syncMap(); // the tab you opened on is already showing: so should its map
-    const tab = (f, label, cls) => h('button', {
-      type: 'button', class: `home-tab ${cls}`, 'aria-pressed': String(face === f), onclick: () => setFace(f),
-    }, h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { dir: 'auto' }, label));
-    fill(panel,
-      h('div', { class: 'home-tabs', role: 'group', 'aria-label': 'Home' },
-        tab('place', kit.place().id === w.district.id ? `You're in ${w.district.name}` : w.district.name, 'tab-place'),
-        c ? tab('people', c.name, 'tab-people') : null),
-      face === 'people' && c ? peopleFace(c) : placeFace(w),
-      banner(w, c));
+
+    const { kind, circle, fading } = pick();
+    if (kind === 'loop' || kind === 'back' || kind === 'fading') ensurePlan(kind, fading);
+    let card = null;
+    if (kind === 'circle') card = circleCard(circle);
+    else if (kind === 'done') card = doneCard();
+    else if (kind === 'fading') card = fadingCard(fading);
+    else if (kind === 'back') card = backCard();
+    else if (here() && (loopOf('loop') || isPlanning('loop'))) card = loopCard();
+
+    const on = !!card;
+    document.body.classList.toggle('smart-on', on);
+    sheet.hidden = !on;
+    if (on) {
+      fill(sheet, h('div', { class: 'hs-handle', 'aria-hidden': 'true' }), card);
+      sheet.dataset.kind = kind;
+    }
+    setCaption(on ? caption(kind) : null);
+    drawPlan(on ? kind : null, fading);
+    drawMeetingPoints();
+    // The first time a loop shows this session, bring it into view.
+    if (on && loopOf(kind) && !fitted.has(kind) && (kind === 'loop' || kind === 'back' || kind === 'fading')) {
+      fitted.add(kind);
+      requestAnimationFrame(() => fitCard(kind, fading));
+    }
   }
+
+  // Keep the map's buttons and banners clear of the sheet.
+  const sheetEl = $('homeSheet');
+  if (sheetEl && typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      const hgt = sheetEl.hidden ? 0 : Math.round(sheetEl.getBoundingClientRect().height);
+      document.documentElement.style.setProperty('--home-sheet-h', `${hgt}px`);
+    }).observe(sheetEl);
+  }
+
+  // ---------- events ----------
 
   document.addEventListener('scoop:profile', (e) => {
     if (!e.detail.profile) { warmth = null; render(); return; }
     setTimeout(() => loadWarmth(true), 1500); // after the district you're in is known
   });
   document.addEventListener('scoop:circles', render);
-  document.addEventListener('scoop:hood', () => loadWarmth(false)); // you walked into another district
-  document.addEventListener('scoop:walk-stop', () => setTimeout(() => loadWarmth(true), 5000));
-  // GPS fixes come every second or so: look again at most once a minute.
+  document.addEventListener('scoop:hood', () => loadWarmth(false));
+  document.addEventListener('scoop:render', () => {
+    // The phase (idle, walking…) is set on every render; follow it without redrawing every frame.
+    const idle = document.body.dataset.phase === 'idle' && !S.walking();
+    const showing = document.body.classList.contains('smart-on');
+    if (idle !== showing || (idle && $('homeSheet').hidden)) render();
+  });
+  document.addEventListener('scoop:walk-start', () => {
+    const kind = $('homeSheet').dataset.kind;
+    const l = document.body.classList.contains('smart-on') && kind ? loopOf(kind) : null;
+    guide = l && (kind === 'loop' || kind === 'back' || kind === 'fading') ? l.points : null;
+    warmthBefore = warmth ? { id: warmth.district.id, name: warmth.district.name, pct: warmth.pct } : null;
+    render();
+  });
+  document.addEventListener('scoop:walk-stop', (e) => {
+    guide = null;
+    historyVersion++;
+    const { walk, saved, cells } = e.detail || {};
+    if (saved && walk) {
+      justWalked = {
+        ...walk, warmed: Math.max(0, (cells || []).length - (walk.newCells || 0)),
+        before: warmthBefore ? warmthBefore.pct : null,
+        districtId: warmthBefore ? warmthBefore.id : null, districtName: warmthBefore ? warmthBefore.name : null,
+      };
+    }
+    warmthBefore = null;
+    render();
+    setTimeout(() => loadWarmth(true), 5000);
+  });
+  document.addEventListener('scoop:changed', () => { historyVersion++; });
   let lastFixLook = 0;
   document.addEventListener('scoop:fix', () => {
     if (Date.now() - lastFixLook < 60000) return;
     lastFixLook = Date.now();
     loadWarmth(false);
+    render(); // replans if you've moved
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadWarmth(false); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadWarmth(false); render(); } });
   setInterval(() => { if (!document.hidden) loadWarmth(false); }, WARMTH_REFRESH_MS);
+  setInterval(() => { if (!document.hidden && !S.walking()) render(); }, 60000);
   if (kit.profile) loadWarmth(true);
+  render();
 })();
