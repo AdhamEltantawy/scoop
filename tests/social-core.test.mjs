@@ -531,3 +531,15 @@ test('rank pass message names who passed you and where you are now', () => {
   assert.equal(core.rankPassMessage(['A', 'B', 'C', 'D', 'E'], 6, 6).title, 'A, B and 3 others passed you');
   assert.deepEqual(core.rankPassMessage([], null, 0), { title: 'A friend passed you', body: 'A walk wins your place back.' });
 });
+
+test('GPX imports: last 7 days only, each walk once', () => {
+  const now = Date.UTC(2026, 10, 28, 12);
+  const track = (start, mins = 30) => [{ time: start }, { time: start + mins * 60000 }];
+  assert.equal(core.gpxImportProblem(track(now - 2 * DAY), [], now), null);
+  assert.equal(core.gpxImportProblem(track(now - 7 * DAY + 60000), [], now), null);
+  assert.match(core.gpxImportProblem(track(now - 8 * DAY), [], now), /older than a week/);
+  assert.match(core.gpxImportProblem(track(now + 3600000), [], now), /future/);
+  assert.equal(core.gpxImportProblem(track(now - 5 * 60000, 10), [], now), null); // ends 5 min ahead: clock slack
+  assert.match(core.gpxImportProblem(track(now - DAY), [{ start: now - DAY }], now), /already imported/);
+  assert.match(core.gpxImportProblem([], [], now), /no points/);
+});

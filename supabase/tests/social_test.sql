@@ -292,7 +292,18 @@ select test.ok((select not mine and first_username is null
 select test.throws($$ select * from public.community_heat(array(select '883e6281bbfffff' || i from generate_series(1, 61) i)) $$,
   'community heat: zoom in');
 reset role;
-select test.ok(not has_function_privilege('anon', 'public.community_heat(text[])', 'execute'), 'community heat: signed in only');
+select test.ok(has_function_privilege('anon', 'public.community_heat(text[])', 'execute'), 'community heat: open to the signed out');
+-- Signed out: heat and explorer counts around you, never a name or "mine".
+set role anon;
+select set_config('request.jwt.claim.sub', '', false);
+select test.ok((select count(*) from public.community_heat(array['883e6281bbfffff'])) > 1,
+  'community heat: signed out sees the hexes around them');
+select test.ok((select bool_and(not mine and first_username is null and explorers > 0)
+    from public.community_heat(array['883e6281bbfffff'])),
+  'community heat: signed out gets no names and nothing marked as theirs');
+select test.throws($$ select * from public.community_heat(array(select '883e6281bbfffff' || i from generate_series(1, 61) i)) $$,
+  'community heat: signed out still has to zoom in');
+reset role;
 set role authenticated;
 
 -- ---------- challenges: percentile in your own district ----------

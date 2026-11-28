@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached; map tiles come from the network
 // (the browser's normal HTTP cache keeps recently viewed tiles).
-const CACHE = 'scoop-shell-v23';
+const CACHE = 'scoop-shell-v24';
 const SHELL = [
   './',
   'index.html',
@@ -32,7 +32,11 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // 'reload': straight from the server, never the browser's HTTP cache, so a
+  // new version is never cached with a stale file from the last one.
+  event.waitUntil(caches.open(CACHE)
+    .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -44,11 +48,15 @@ self.addEventListener('activate', (event) => {
 });
 
 // Network first for our own files so updates show up, falling back to cache offline.
+// 'no-cache' asks the server whether the file changed (cheap when it hasn't),
+// instead of trusting the HTTP cache for 10 minutes: right after a deploy that
+// could mix an old home.js with a new social.js. Page loads can't take options.
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  const fresh = event.request.mode === 'navigate' ? fetch(event.request) : fetch(event.request, { cache: 'no-cache' });
   event.respondWith(
-    fetch(event.request)
+    fresh
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(event.request, copy));
