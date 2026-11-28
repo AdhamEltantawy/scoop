@@ -351,14 +351,40 @@ Opened from the Me button.
 5. **Badges**: label "BADGES · 4 OF 12" · 6-column grid of hexagon badges.
    Earned ones are ember red with white glyphs; unearned are grey. Long-press /
    hover shows the description (title attribute only).
-6. **Your areas** (signed in): list of district, city, country with "#12 of 340"
+6. **Places you've explored** (signed in): one row, "Places you've explored ·
+   3 countries · 7 cities · 19 districts ›", that opens the Places sheet (8.1a).
+7. **Your areas** (signed in): list of district, city, country with "#12 of 340"
    and a green "top 3.5%".
-7. **Share my map as an image** (outline button).
-8. Footnote: "Trends are private: worked out on this phone from your walks."
+8. **Share my map as an image** (outline button).
+9. Footnote: "Trends are private: worked out on this phone from your walks."
 
 > Note: the score tile first shows the on-device hex score, then (signed in)
 > is replaced with the server score, which also counts check-ins and landmarks.
 > The number can jump when the sheet opens.
+
+### 8.1a Places you've explored
+
+Opened from the Places row on Me (signed in). Built from `my_places()`, so it's
+the same on every phone; the area of each hex is the one the server has.
+
+1. **Three tiles**: countries · cities · districts.
+2. **Share your stats** panel: **Places / Badges** segmented control, a preview of
+   the card, and _Share_.
+   - _Places_ card: the three counts, your countries, your top 5 cities ("and 4
+     more"), "Exploring since March 2026" and hexes walked. Never district names.
+   - _Badges_ card: all 12 badges, earned ones lit, "4 of 12 earned", and the
+     places line underneath.
+   - Both are 1080×1350 and drawn like the map card (cards.js).
+3. **Where you've been**: one card per country (biggest first, open), each city
+   inside it (tap to show its districts), each with "300 hexes · since Mar 2026".
+   Districts whose city isn't one of yours go under "Other places in Egypt";
+   anything with no country goes in a last "Not in a country yet" card.
+4. Footnotes: "7 hexes not placed yet: they're looked up as you sync." and "Only
+   you see this list. Friends, and explorers if your profile is public, see how
+   many places and which countries."
+
+Empty: "Walk somewhere and the places you explore show up here." Offline:
+"Couldn't load your places. Check your connection and try again."
 
 ### 8.2 Settings
 
@@ -774,6 +800,7 @@ the feed: 👟 ⬡ 🗺️ 🌍 🏅 🚶 🔥 🌋 🏠 🤝 ☕ 📷).
 | Check-ins | ✓ | ✓ (feed, pins) | ✗ |
 | Name on leaderboards | ✓ | ✓ | "Explorer" |
 | District you walk most | ✓ | ✓ | ✗ |
+| Places you've explored (the list) | ✓ | ✗ | ✗ |
 | Who left a landmark | ✓ | ✓ | "another explorer" |
 | A landmark's contents | ✓ | After finding it | After finding it |
 | That you found their landmark | — | ✓ (the author, if you're friends) | ✗ |
@@ -1085,7 +1112,8 @@ design work.
    landmark appear in the feed. Still missing: kudos on circle walks in the feed.
 8. **Community map toggle** isn't remembered and is buried in Settings → Map.
 9. **The share card** is always light-themed, square-ish (1080×1350) and uses
-   whatever part of the map is on screen, with no preview or framing step.
+   whatever part of the map is on screen, with no preview or framing step. (The
+   places and badges cards on the Places sheet do have a preview.)
 10. **Walk summary** shows only the first new badge if several were earned.
 11. ~~**Leaving a challenge** doesn't confirm~~ Friend challenges are gone from
     the app (their data is kept); open district challenges join and leave with

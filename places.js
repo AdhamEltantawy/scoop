@@ -74,8 +74,9 @@
       tree.countries.length ? h('div', { class: 'block' },
         h('span', { class: 'label' }, 'Where you\'ve been'),
         h('div', { class: 'places' }, tree.countries.map(countryNode))) : null,
-      tree.unplaced ? h('span', { class: 'fine' }, `${hexes(tree.unplaced)} not placed yet: they're looked up as you sync.`) : null,
-      h('span', { class: 'fine' }, 'Only you see this list. Friends, and explorers if your profile is public, see how many places and which countries.'));
+      h('div', { class: 'block' },
+        tree.unplaced ? h('span', { class: 'fine' }, `${hexes(tree.unplaced)} not placed yet: they're looked up as you sync.`) : null,
+        h('span', { class: 'fine' }, 'Only you see this list. Friends, and explorers if your profile is public, see how many places and which countries.')));
   }
 
   const tile = (n, label) => h('div', { class: 'tile' },
@@ -159,36 +160,57 @@
   function placesCard(rows, counts) {
     const { canvas, ctx } = cards.newCard();
     const { COLORS, BODY } = cards;
+    const named = (kind) => rows.filter((r) => r.kind === kind && r.id).map((r) => areaName(r)).filter(Boolean);
+    const countries = named('country');
+    const cities = named('city');
+    const total = rows.reduce((n, r) => n + (r.kind === 'country' || r.kind === 'none' ? Number(r.hexes) || 0 : 0), 0);
+    const firsts = rows.map((r) => r.first_visited).filter(Boolean).sort();
+    const nothing = (c, y) => {
+      c.fillStyle = COLORS.muted;
+      c.font = `500 30px ${BODY}`;
+      c.fillText('Not placed yet', 88, y + 34);
+      return y + 44;
+    };
+    // The panel's contents from `top`; returns where they end.
+    const panelBody = (c, top) => {
+      label(c, 'Countries', 88, top + 70);
+      let y = countries.length ? cards.chips(c, countries, 88, top + 96, 904, { maxRows: 2 }) : nothing(c, top + 96);
+      label(c, 'Top cities', 88, y + 70);
+      y = cities.length
+        ? cards.chips(c, cities.slice(0, 5), 88, y + 96, 904, { maxRows: 2, fill: '#FBE3DD', color: COLORS.accentDark })
+        : nothing(c, y + 96);
+      if (cities.length > 5) {
+        c.fillStyle = COLORS.muted;
+        c.font = `500 28px ${BODY}`;
+        c.fillText(`and ${cities.length - 5} more`, 88, y + 48);
+        y += 48;
+      }
+      y += 90;
+      c.fillStyle = COLORS.muted;
+      c.font = `500 30px ${BODY}`;
+      if (firsts.length) {
+        c.fillText(`Exploring since ${new Date(firsts[0]).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`, 88, y);
+      }
+      c.textAlign = 'right';
+      c.fillStyle = COLORS.ink;
+      c.font = `700 34px ${BODY}`;
+      c.fillText(`${total.toLocaleString()} ${total === 1 ? 'hex' : 'hexes'} walked`, 992, y);
+      c.textAlign = 'left';
+      return y + 50;
+    };
+    // Measure first, then centre the numbers and the panel between the title and the footer.
+    const panelH = panelBody(cards.newCard().ctx, 0);
+    const blockH = 150 + 40 + panelH;
+    const top = Math.max(360, 360 + (1220 - 360 - blockH) / 2);
     cards.header(ctx);
     title(ctx, 'Places I\'ve explored', 'On foot, one hexagon at a time');
     cards.statRow(ctx, [
       [counts.countries.toLocaleString(), counts.countries === 1 ? 'country' : 'countries'],
       [counts.cities.toLocaleString(), counts.cities === 1 ? 'city' : 'cities'],
       [counts.districts.toLocaleString(), counts.districts === 1 ? 'district' : 'districts'],
-    ], 460, 96);
-    cards.panel(ctx, 40, 560, 1000, 620);
-    const named = (kind) => rows.filter((r) => r.kind === kind && r.id).map((r) => areaName(r)).filter(Boolean);
-    const countries = named('country');
-    const cities = named('city');
-    label(ctx, 'Countries', 88, 630);
-    let y = countries.length
-      ? cards.chips(ctx, countries, 88, 656, 904, { maxRows: 2 })
-      : (ctx.fillStyle = COLORS.muted, ctx.font = `500 30px ${BODY}`, ctx.fillText('Not placed yet', 88, 690), 700);
-    label(ctx, 'Top cities', 88, y + 70);
-    y = cities.length
-      ? cards.chips(ctx, cities.slice(0, 5), 88, y + 96, 904, { maxRows: 3, fill: '#FBE3DD', color: COLORS.accentDark })
-      : (ctx.fillStyle = COLORS.muted, ctx.font = `500 30px ${BODY}`, ctx.fillText('Not placed yet', 88, y + 130), y + 140);
-    if (cities.length > 5) {
-      ctx.fillStyle = COLORS.muted;
-      ctx.font = `500 28px ${BODY}`;
-      ctx.fillText(`and ${cities.length - 5} more`, 88, y + 50);
-    }
-    const total = rows.reduce((n, r) => n + (r.kind === 'country' || r.kind === 'none' ? Number(r.hexes) || 0 : 0), 0);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = COLORS.ink;
-    ctx.font = `700 34px ${BODY}`;
-    ctx.fillText(`${total.toLocaleString()} hexes walked`, 992, 1140);
-    ctx.textAlign = 'left';
+    ], top + 96, 96);
+    cards.panel(ctx, 40, top + 190, 1000, panelH);
+    panelBody(ctx, top + 190);
     cards.footer(ctx, 'Exploring on foot with Scoop');
     return canvas;
   }
