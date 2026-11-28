@@ -1494,8 +1494,11 @@
 
   map.createPane('community').style.zIndex = '402';
   const communityLayer = L.layerGroup([], { pane: 'community' }).addTo(map);
-  // Everyone's warmth, signed in or not, on whichever home tab. Settings can turn it off.
-  const COMMUNITY_KEY = 'scoop.community.v1';
+  // Everyone's warmth, signed in or not, on whichever home tab. Only the
+  // Settings toggle saves a choice. (v1 could be switched off for good by an
+  // older home.js still in the browser's cache, which turned it off on the
+  // circle tab, so it's ignored.)
+  const COMMUNITY_KEY = 'scoop.community.v2';
   let communityOn = loadJSON(COMMUNITY_KEY, true) !== false;
   let communityKey = '';
   /** @type {Map<string, {heat:number, explorers:number, mine:boolean, first_username:string|null}>} */
@@ -3093,7 +3096,9 @@
     hood: () => hood, place: () => place, hoodName, districtOf, openFirsts, forgetFirsts: () => { firstsCache = null; }, loadFirsts,
     get homes() { return homes; },
     // Everyone's warmth layer (Settings, and the home panel's district tab).
-    setCommunity: (on) => { communityOn = !!on; saveJSON(COMMUNITY_KEY, communityOn); communityKey = ''; drawCommunity(); },
+    // Older home.js (still cached after an update) calls this per tab: it is
+    // ignored, so a stale file can't hide the layer. Settings owns the choice.
+    setCommunity: () => {},
     pulse: () => pulse,
     reactBar, yourLandmarkCard,
     LANDMARK_MAX_ACCURACY,
