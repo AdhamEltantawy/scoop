@@ -760,7 +760,80 @@
     return { countries: out, unplaced };
   }
 
+  // ---------- the home card: one thing, picked for the moment ----------
+
+  const GREY_AFTER_DAYS = 60;      // a hex walked longer ago than this shows grey
+  const FADE_SOON_DAYS = 3;        // "go grey in 2 days" counts hexes this close to it
+  const FADE_MIN_HEXES = 3;        // fewer than this isn't worth a card
+  const BACK_AFTER_DAYS = 5;       // no walk for this long: welcome back
+  const JUST_WALKED_MS = 90 * 60000;
+  const CIRCLE_CARD_AFTER_MS = 2 * 3600000; // the circle card stays until two hours after the start
+
+  /**
+   * Your hexes that turn grey within `soon` days. `entries` is [cell, lastSeen] pairs.
+   * @returns {{ cells: string[], daysLeft: number }} daysLeft is the soonest, rounded up
+   */
+  function fadingSoon(entries, now, soon = FADE_SOON_DAYS) {
+    const cells = [];
+    let daysLeft = Infinity;
+    for (const [cell, t] of entries) {
+      const age = (now - t) / DAY_MS;
+      if (age < GREY_AFTER_DAYS - soon || age > GREY_AFTER_DAYS) continue;
+      cells.push(cell);
+      daysLeft = Math.min(daysLeft, Math.max(0, Math.ceil(GREY_AFTER_DAYS - age)));
+    }
+    return { cells, daysLeft: cells.length ? daysLeft : 0 };
+  }
+
+  /** How many different days you've walked this week (from Monday, local time). */
+  function weekWalkDays(starts, now) {
+    const monday = new Date(now);
+    monday.setHours(0, 0, 0, 0);
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    const days = new Set();
+    for (const s of starts) {
+      if (s < monday.getTime() || s > now) continue;
+      const d = new Date(s);
+      days.add(`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`);
+    }
+    return days.size;
+  }
+
+  const sameDay = (a, b) => {
+    const x = new Date(a), y = new Date(b);
+    return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
+  };
+
+  /**
+   * Which card the home sheet shows. First match wins:
+   * your circle walks today, you just finished a walk, your hexes fade within days,
+   * you haven't walked for a while, otherwise a suggested loop.
+   * @param s.circle      { session, starts, rsvp } for your next circle walk, or null
+   * @param s.justWalked  { end } of the walk you just finished, or null
+   * @param s.fadingCount hexes near you going grey soon
+   * @param s.lastWalkStart start of your latest walk, or null if you've never walked
+   * @param s.dismissed   Set of card keys you closed: 'circle:<session>', 'done:<end>', 'fading', 'back'
+   * @returns {'circle' | 'done' | 'fading' | 'back' | 'loop'}
+   */
+  function pickHomeCard({ now, circle = null, justWalked = null, fadingCount = 0, lastWalkStart = null, dismissed = new Set() }) {
+    if (circle && circle.rsvp !== 'out' && sameDay(circle.starts, now) && now < circle.starts + CIRCLE_CARD_AFTER_MS
+      && !dismissed.has(`circle:${circle.session}`)) return 'circle';
+    if (justWalked && now - justWalked.end < JUST_WALKED_MS && !dismissed.has(`done:${justWalked.end}`)) return 'done';
+    if (fadingCount >= FADE_MIN_HEXES && !dismissed.has('fading')) return 'fading';
+    if (lastWalkStart !== null && now - lastWalkStart >= BACK_AFTER_DAYS * DAY_MS && !dismissed.has('back')) return 'back';
+    return 'loop';
+  }
+
+  /** "today", "tomorrow", "in 3 days" */
+  function inDays(n) {
+    if (n <= 0) return 'today';
+    if (n === 1) return 'tomorrow';
+    return `in ${n} days`;
+  }
+
   return {
+    GREY_AFTER_DAYS, FADE_SOON_DAYS, FADE_MIN_HEXES, BACK_AFTER_DAYS, JUST_WALKED_MS,
+    fadingSoon, weekWalkDays, pickHomeCard, inDays,
     CHECKIN_KINDS, LANDMARK_KINDS, LANDMARK_POINTS, LANDMARK_QUIET_MS, BADGES, KUDOS, DAY_MS, HALF_LIFE_DAYS, CORE_SCALE,
     checkinPoints, regularBonus, heat, hexValue, hexScore, visitGain, inRing, inCore,
     pickAreas, simplifyLine, inWays, waysBox, parseDistricts, districtAt, periodStart, trendBuckets,

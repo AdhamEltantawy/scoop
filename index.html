@@ -128,6 +128,9 @@
 
   <div class="map-hint" id="mapHint" hidden>Walk past a <b aria-hidden="true">?</b> to see what a neighbour left</div>
 
+  <!-- The smart home: one card picked for the moment; the bottom row sits in its foot (home.js) -->
+  <section class="home-sheet" id="homeSheet" aria-label="Home" hidden></section>
+
   <nav class="bottom-row" aria-label="Main">
     <button class="round avatar-btn idle-only" id="btnMe" aria-label="Me"><span id="meInitial">·</span></button>
     <span class="spacer walk-only" aria-hidden="true"></span>
@@ -135,6 +138,8 @@
       <svg class="hex-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8.66 5v10L12 22l-8.66-5V7z"/></svg>
       <span class="stop-glyph" aria-hidden="true"></span>
       <span class="walk-label"><span id="walkLabel">Start walk</span><span class="walk-sub" id="walkSub" dir="auto"></span></span>
+      <!-- When the home card suggests a loop: "Start this loop · 20 min · 1.6 km" (home.js) -->
+      <span class="walk-label walk-plan"><span id="walkPlanLabel"></span><span class="walk-sub" id="walkPlanSub"></span></span>
     </button>
     <button class="round idle-only community-only" id="btnSocial" aria-label="Friends">
       <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.5 3.5 0 010 6.4M18 14.8c2 .8 3.1 2.6 3.5 5.2"/></svg>
@@ -333,6 +338,8 @@
   <script src="places.js"></script>
   <script src="profile.js"></script>
   <script src="circles.js"></script>
+  <script src="routes-core.js"></script>
+  <script src="streets.js"></script>
   <script src="home.js"></script>
   <script src="update.js"></script>
 </body>

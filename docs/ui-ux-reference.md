@@ -38,6 +38,8 @@ experience (a distance, a time limit, a zoom level), it's given. Sources are
 20. [Glossary](#20-glossary)
 21. [Belonging flow: what changed (November 2026)](#21-belonging-flow-what-changed-november-2026)
 22. [Next steps](#22-next-steps)
+23. ["My district" removed](#23-my-district-removed-2026-11-21)
+24. [Smart home](#24-smart-home-2026-11-28)
 
 ---
 
@@ -1420,3 +1422,38 @@ the app then keeps the stats card.
 
 Not done: the community layer still shows hexes only one person walked (with "First here: name" in the popup).
 A district-wide view makes that more visible in quiet districts; a minimum of 2-3 explorers per hex would fix it.
+
+## 24. Smart home (2026-11-28)
+
+The home panel at the top of the map is replaced by **one card in a sheet at the bottom**, picked for the moment
+(`home.js`; the rule is `pickHomeCard()` in `social-core.js`). First match wins:
+
+| Moment | Card | Start walk says |
+|---|---|---|
+| Your circle walks today (until 2 h after the start; not if you said you can't make it) | Who's coming, the week's km together, **I'm in** / **Can't make it** | Start walk |
+| You finished a walk in the last 90 minutes | What it changed (your district's warmth before and after, when known), new and rewarmed hexes, points; in the Android app **Same time again?** chips that set one reminder | Start walk |
+| 3+ of your hexes within 1.5 km go grey (60 days) in the next 3 days | Count and when, outlined on the map, a ~30-minute loop through them | Walk them back · 29 min · 2.3 km |
+| No walk for 5+ days | A short (15-minute) loop and how much of your map is still warm | Start this loop · 16 min · 1.3 km |
+| Otherwise | A suggested loop: 15 / 20 / 30 min, what it warms, how much it could add to your district, **Another route** | Start this loop · 21 min · 1.7 km |
+
+Every card but the suggested loop can be closed (circle and welcome back until tomorrow, the walk card for a day,
+fading for a week); the next match takes its place. The loop you start stays on the map as a guide while you walk.
+
+Signed in and in a known district, the stats card at the top becomes two pills: **this week's matchup**
+(Zamalek 34 – 31 Dokki, or the district's % and goal when there's no rival) and **your walking days**
+(●●○ 2 of 3 days; tap to change the aim: 2, 3, 4, 5 or 7). Signed out, the stats card stays.
+
+**Suggested loops** are planned on the phone (`routes-core.js`) from OpenStreetMap streets (`streets.js`):
+- Streets come from Overpass in fixed ~1 km tiles, so a request never names the spot you're on. Tiles are kept
+  on the phone for two weeks (IndexedDB) and used when stale if Overpass can't be reached. Servers are tried in turn:
+  `SCOOP_CONFIG.overpassUrl` if set, then overpass-api.de, then overpass.kumi.systems.
+- A few hundred loops are tried through two or three waypoints, each leg a shortest path that avoids streets already
+  used; they're scored by the hexes they cross (cooling 3, never walked 2, grey 1.5, warm 0.3), less retraced streets
+  and busy roads, and kept within 10% of the time picked. Hexes in privacy zones are never counted or shown.
+- Trunk roads are included (Cairo's bridges are tagged that way) but cost more to walk; an island whose bridges
+  are missing from the data still gets loops.
+- If no streets can be had (offline on first use), the suggested-loop card doesn't show and the map looks as before.
+
+Not done: no analytics yet, so whether the cards lead to more walks isn't measured (log "opened while idle" and
+"started a walk, from which card"). "Same time again?" works only in the Android app. Loops are planned on the main
+thread (about 0.1–0.4 s for 15–30 minutes in a cloud container; a phone will be slower); a Web Worker would keep slow phones smooth.
