@@ -662,6 +662,20 @@
   }
 
 
+
+  /**
+   * The alert when friends pass you on the friends board: `names` who passed
+   * you (newest first), and your rank among `total` (you and your friends) now.
+   */
+  function rankPassMessage(names, rank, total) {
+    const list = (names || []).filter(Boolean);
+    const who = list.length > 3 ? `${list.slice(0, 2).join(', ')} and ${list.length - 2} others` : nameList(list);
+    return {
+      title: `${who || 'A friend'} passed you`,
+      body: rank && total > 1 ? `You're #${rank} of ${total} friends now. A walk wins it back.` : 'A walk wins your place back.',
+    };
+  }
+
   // ---------- places you've explored ----------
 
   const placeRows = (rows) => (rows || []).filter((r) => r && r.id && r.kind !== 'none');
@@ -736,6 +750,6 @@
     FIRSTS, FIRST_GLYPHS, newFirsts, walkHeadline, NEAR_METERS, WARMTH_GOAL, firstsDone, nextFirst, pickWelcome, walkDistance,
     WEEKDAYS, CHECK_IN_BEFORE_MS, CHECK_IN_AFTER_MS, circleSchedule, nameList, whoIsIn, walkWhen, checkInOpen, togetherHexes,
     parseCircleInvite, releaseNumber, updateAvailable, boxCells,
-    placeCounts, placesLine, placesTree,
+    placeCounts, placesLine, placesTree, rankPassMessage,
   };
 });

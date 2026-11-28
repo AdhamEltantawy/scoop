@@ -417,7 +417,9 @@ Opened from the gear in Me. Title "Settings" with a close (✕) button.
    - Signed in: ACCOUNT label · Username and Display name fields · _Save
      profile_ · toggle **Public profile** / "Explorers who aren't your friends can
      open your profile from the ranks: your name, score, badges and countries.
-     Never your map or districts." (off by default) · list card: **Sync now** › "Synced 14:02" / "Not synced yet" /
+     Never your map or districts." (off by default) · toggle **Friends passing
+     you** / "A notification when a friend's walk takes them past you on the
+     friends board. It arrives when Scoop next syncs." (on) · list card: **Sync now** › "Synced 14:02" / "Not synced yet" /
      "Offline · will sync when back online" / "Sync failed: …" · **Delete
      account** (red) · _Sign out_ outline button.
 6. Footnote: "Your map, walks, trends and privacy zones stay on this phone.
@@ -628,9 +630,12 @@ feed, or _See your profile_ on Me. Built from `profile_of()`.
    your places_ (8.1a).
 4. **BADGES · 3 OF 12**: the same grid as Me, with the month each was earned
    under it.
-5. **Actions** (list card): for a friend _Compare maps_; for anyone else _Report
-   or block Sara_ (8.5's menu); for you "Only friends can see this / Explorers
-   can see this · Settings ›".
+5. **Actions** (list card): for a friend _Compare maps_; for anyone else **Add
+   friend** › "Ask" (a friend request, as with an invite code; "Friend request
+   sent · Waiting for Sara" once asked, or **Accept Sara's friend request** if
+   they asked you) and _Report or block Sara_ (8.5's menu); for you "Only friends
+   can see this / Explorers can see this · Settings ›". At most 10 of your
+   requests can be waiting at once.
 6. _Back_ to wherever it was opened from.
 
 Private (or blocked, banned, held): "This profile is private" / "Only their
@@ -836,6 +841,9 @@ the feed: 👟 ⬡ 🗺️ 🌍 🏅 🚶 🔥 🌋 🏠 🤝 ☕ 📷).
 | That you found their landmark | — | ✓ (the author, if you're friends) | ✗ |
 | Your vote on a landmark | ✓ | ✗ | ✗ |
 | Anything inside a privacy zone | ✓ (on device) | ✗ | ✗ |
+
+**Friend requests** come from an invite code, or from _Add friend_ on a profile you can see (a public
+one). They wait in the other person's Friends tab until accepted or declined.
 
 **Profiles** are hidden both ways once either of you blocks the other, from everyone once an account
 is banned, and from non-friends while someone has 3 open reports. A public profile can be reported by
@@ -1048,6 +1056,17 @@ check-in).
 | Walk in progress (foreground service) | Scoop is recording your walk | Tap to return to the map | — |
 | Walk reminders | Out for a walk? | Tap to start recording, so the hexes you pass count. | Start walk |
 | Landmarks | 🌅 _Landmark title_ (or "N landmarks here") | A landmark here, left by Name. Tap to check it for +2 pts. | Check it |
+| Friends passing you | Sara passed you (or "Sara and Omar passed you") | You're #3 of 6 friends now. A walk wins it back. | Opens Friends → Ranks, friends board, Now |
+
+**Friends passing you** (Settings → Account toggle, on by default; turning it on
+asks for notification permission). The server notes a pass when a friend scores
+(uploads hexes, leaves or finds a landmark, checks in) and ends up ahead of you
+on the friends board; at most one per friend every 12 hours. The phone looks
+after each sync: a notification while Scoop is in the background, a toast while
+it's open, and a feed item ("Sara passed you on your friends board 🏃 · See ranks")
+either way. There's no push service, so a phone that isn't open or recording a
+walk finds out the next time Scoop opens. Passes that only happen because your
+points faded aren't noted.
 
 The small notification icon is currently the colour launcher icon, which many
 phones show as a grey square (listed in the production plan).
@@ -1347,6 +1366,7 @@ Live function bodies were checked against the repo and match (live stores them w
 
 10. **Kudos on circle walks in the feed**: circle walks show only in the walk summary today.
 11. **"Up N places since you joined"** (the design's Ranks line) needs a rank history; not built.
+    (Friends passing you are noted, §16, but only on the friends board and only for 30 days.)
 12. **Street names** in banners ("Shagaret El Dor St is cooling"): the app has no street data, so it says
     "N of your hexes near you are cooling" instead.
 13. **The "3×" retention stat** from the design is left out until there's cohort data to back it.

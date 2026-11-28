@@ -521,3 +521,13 @@ test('places tree nests districts in cities in countries, biggest first', () => 
 test('places tree with nothing walked', () => {
   assert.deepEqual(core.placesTree([]), { countries: [], unplaced: 0 });
 });
+
+// ---------- friends passing you ----------
+
+test('rank pass message names who passed you and where you are now', () => {
+  assert.deepEqual(core.rankPassMessage(['Sara'], 3, 6),
+    { title: 'Sara passed you', body: "You're #3 of 6 friends now. A walk wins it back." });
+  assert.equal(core.rankPassMessage(['Sara', 'Omar'], 2, 4).title, 'Sara and Omar passed you');
+  assert.equal(core.rankPassMessage(['A', 'B', 'C', 'D', 'E'], 6, 6).title, 'A, B and 3 others passed you');
+  assert.deepEqual(core.rankPassMessage([], null, 0), { title: 'A friend passed you', body: 'A walk wins your place back.' });
+});

@@ -440,6 +440,8 @@
         (held ? ` · ${held.toLocaleString()} hex${held === 1 ? '' : 'es'} waiting for their area` : '') +
         (pullError ? ` · couldn't restore your map: ${pullError.message}` : '');
       pullError = null;
+      // Friends who passed you (the server notes it when they score).
+      checkRankPasses();
     } catch (err) {
       syncStatus = navigator.onLine ? `Sync failed: ${err.message}` : 'Offline · will sync when back online';
     } finally {
@@ -906,6 +908,7 @@
       profileForm(f),
       h('button', { class: 'btn outline', type: 'submit' }, 'Save profile')),
       publicProfileToggle(),
+      rankAlertsToggle(),
       h('div', { class: 'list-card' },
         h('button', { class: 'list-row', onclick: () => sync() },
           h('span', {}, 'Sync now'), h('span', { class: 'row-val', id: 'syncStatus' }, syncStatus), h('span', { class: 'chev' }, '›')),
@@ -1008,7 +1011,7 @@
 
   async function loadFeedPage(before) {
     const lim = 20;
-    const [walks, checkins, badges, finds] = await Promise.all([
+    const [walks, checkins, badges, finds, passes] = await Promise.all([
       sb.from('walks').select('id, user_id, started_at, km, new_cells, profiles!walks_user_id_fkey(username, display_name), kudos(user_id, emoji)')
         .lt('started_at', before).order('started_at', { ascending: false }).limit(lim),
       sb.from('checkins')
@@ -1018,18 +1021,22 @@
         .lt('earned_at', before).order('earned_at', { ascending: false }).limit(lim),
       // When your landmarks were found, never by whom (that would give away votes).
       sb.rpc('landmark_finds_feed', { before, lim }),
+      // Friends who passed you on the friends board.
+      sb.rpc('my_rank_passes', { before, lim }),
     ].map((q) => q.then(check)));
     const items = [
       ...walks.map((w) => ({ type: 'walk', at: w.started_at, ...w })),
       ...checkins.map((c) => ({ type: 'checkin', at: c.created_at, ...c })),
       ...badges.map((b) => ({ type: 'badge', at: b.earned_at, ...b })),
       ...finds.map((f) => ({ type: 'find', at: f.found_at, ...f, user_id: null, profiles: { display_name: 'Someone' } })),
+      ...passes.map((r) => ({ type: 'pass', at: r.created_at, ...r, user_id: r.by_user,
+        profiles: { username: r.username, display_name: r.display_name } })),
     ].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, lim);
     const [urls, reactions] = await Promise.all([
       photoUrls(items.filter((i) => i.photo_path).map((i) => i.photo_path)),
       loadReactions(items),
     ]);
-    return { items, urls, reactions, more: walks.length === lim || checkins.length === lim || badges.length === lim || finds.length === lim };
+    return { items, urls, reactions, more: walks.length === lim || checkins.length === lim || badges.length === lim || finds.length === lim || passes.length === lim };
   }
 
   /** Reactions on a page of check-ins and badges: "kind|key" → [{emoji, n, mine}]. */
@@ -1127,6 +1134,9 @@
       const b = core.BADGES[item.badge_key] || { icon: '🏅', label: item.badge_key };
       text = `earned ${b.icon} ${b.label}`;
       extra = [reacts()];
+    } else if (item.type === 'pass') {
+      text = 'passed you on your friends board 🏃';
+      extra = [h('button', { class: 'link', onclick: openFriendRanks }, 'See ranks')];
     } else if (item.type === 'find') {
       text = `found your landmark ${(core.LANDMARK_KINDS[item.kind] || { icon: '⚑' }).icon}`;
       extra = [h('span', { class: 'feed-note', dir: 'auto' }, `“${item.title}”`)];
@@ -1142,7 +1152,7 @@
         reacts(),
       ];
     }
-    const open = !mine && who && who.id ? () => openProfile(who.id, backToSocial) : null;
+    const open = !mine && item.user_id ? () => openProfile(item.user_id, backToSocial) : null;
     return h('div', { class: 'feed-item' },
       open ? h('button', { class: 'avatar-open', type: 'button', 'aria-label': `Open ${nameOf(who)}'s profile`, onclick: open },
         avatar(nameOf(who))) : avatar(nameOf(who), mine ? 'me' : ''),
@@ -1324,6 +1334,107 @@
     }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkInvitesUsed(); });
+
+  // ---------- friends passing you ----------
+  // The server notes when a friend's points take them past you on the friends
+  // board (20261201000000_rank_passes.sql). After each sync (opening the app,
+  // every 2 minutes, after a walk) we look for new ones: a notification if the
+  // app is in the background, else a toast. They're in the feed either way.
+
+  const RANK_ALERTS_KEY = 'scoop.rankAlerts.v1';
+  const RANK_SEEN_KEY = 'scoop.rankSeen.v1';
+  const RANK_NOTIFY_ID = 4301;
+  let rankAlertsOn = loadJSON(RANK_ALERTS_KEY, true) !== false;
+  let rankCheckedAt = 0;
+  let rankChannel = false;
+
+  async function checkRankPasses() {
+    if (!profile || Date.now() - rankCheckedAt < 60000) return;
+    rankCheckedAt = Date.now();
+    try {
+      const rows = check(await sb.rpc('my_rank_passes', { before: new Date(Date.now() + 60000).toISOString(), lim: 10 }));
+      const seen = new Set(loadJSON(RANK_SEEN_KEY, []));
+      const fresh = rows.filter((r) => !r.seen && !seen.has(r.id));
+      if (!fresh.length) return;
+      saveJSON(RANK_SEEN_KEY, [...seen, ...fresh.map((r) => r.id)].slice(-100));
+      sb.rpc('mark_rank_passes_seen', { upto: Math.max(...fresh.map((r) => r.id)) }).then(() => {}, () => {});
+      if (!rankAlertsOn) return;
+      let rank = null;
+      let total = 0;
+      try {
+        const board = check(await sb.rpc('leaderboard', { period: 'now' }));
+        const me = board.find((r) => r.user_id === uid());
+        if (me) [rank, total] = [Number(me.rank), board.length];
+      } catch (err) {
+        // Just the names, then.
+      }
+      const names = [...new Map(fresh.map((r) => [r.by_user, nameOf(r)])).values()];
+      await showRankAlert(core.rankPassMessage(names, rank, total));
+    } catch (err) {
+      // Next sync.
+    }
+  }
+
+  async function showRankAlert({ title, body }) {
+    const LN = S.LocalNotifications;
+    if (document.hidden && LN) {
+      try {
+        const perm = await LN.checkPermissions();
+        if (perm.display === 'granted') {
+          if (!rankChannel) {
+            await LN.createChannel({ id: 'ranks', name: 'Friends passing you', importance: 3 }).catch(() => {});
+            rankChannel = true;
+          }
+          await LN.schedule({ notifications: [{ id: RANK_NOTIFY_ID, title, body, channelId: 'ranks', extra: { kind: 'rank' } }] });
+          return;
+        }
+      } catch (err) {
+        // Fall back to a toast for when they come back.
+      }
+    }
+    toast(`${title} · ${body}`, 5000);
+  }
+
+  /** Friends → Ranks, on the friends board right now. */
+  function openFriendRanks() {
+    tab = 'ranks';
+    saveJSON(TAB_KEY, tab);
+    Object.assign(rankPrefs, { scope: 'friends', period: 'now' });
+    saveJSON('scoop.ranks.v2', rankPrefs);
+    if (!profile) return;
+    renderSocial();
+    S.openSheet('socialSheet');
+  }
+
+  if (S.LocalNotifications) {
+    S.LocalNotifications.addListener('localNotificationActionPerformed', (e) => {
+      const x = (e && e.notification && e.notification.extra) || {};
+      if (x.kind === 'rank') openFriendRanks();
+    });
+  }
+
+  /** Settings: whether a friend passing you gets a notification (or a toast). */
+  function rankAlertsToggle() {
+    return h('button', {
+      type: 'button', class: 'toggle-row', role: 'switch', 'aria-checked': String(rankAlertsOn),
+      onclick: async (e) => {
+        rankAlertsOn = !rankAlertsOn;
+        e.currentTarget.setAttribute('aria-checked', String(rankAlertsOn));
+        saveJSON(RANK_ALERTS_KEY, rankAlertsOn);
+        const LN = S.LocalNotifications;
+        if (rankAlertsOn && LN && S.isNative) {
+          try {
+            const p = await LN.requestPermissions();
+            if (p.display !== 'granted') toast('Allow notifications for Scoop in Android settings to hear about it with the app closed', 4000);
+          } catch (err) {
+            // Toasts still work.
+          }
+        }
+      },
+    }, h('span', {}, 'Friends passing you',
+      h('small', {}, 'A notification when a friend’s walk takes them past you on the friends board. It arrives when Scoop next syncs.')),
+    h('span', { class: 'switch' }, h('span')));
+  }
 
   async function renderFriends(panel) {
     const [rows, bring, stats] = await Promise.all([
