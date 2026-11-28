@@ -274,7 +274,7 @@ the walk ends they become ember (just walked).
 | Layer | Look | When visible |
 | --- | --- | --- |
 | Basemap | OSM (default), Esri streets, Humanitarian, Satellite | Always; picked in Settings |
-| Community map | Violet heat bands `--community-0`…`-3` (heat ≥ .75 / .5 / .25 / older), no stroke; every hex anyone walked, so it never reads as yours (hidden under 3% heat) | Signed in, toggled on in Settings, zoom ≥ 14 |
+| Community map | Violet heat bands `--community-0`…`-3` (heat ≥ .75 / .5 / .25 / older), no stroke; every hex anyone walked, so it never reads as yours (hidden under 3% heat). Never drawn under your own hexes (or the walk in progress), so yours keep their own opacity | Everyone (signed out: heat and counts only), both home tabs, on by default (Settings can turn it off), zoom ≥ 14 |
 | Privacy zones | Grey dashed circle (dash 6 5), 12% fill | Only after "Show on map" or adding a zone |
 | Unexplored grid | Thin dark hex outlines (white on satellite) | Toggle on (default), zoom ≥ 12, not too many hexes in view |
 | Explored hexes | Five heat bands (below) | Always |
@@ -370,9 +370,9 @@ Opened from the gear in Me. Title "Settings" with a close (✕) button.
 2. **MAP**
    - Segmented: **OSM · Esri · Humanitarian · Satellite**
    - Toggle: **Show unexplored grid** (on by default)
-   - Toggle (signed in): **Community map** / "How warm every hex is,
-     whoever walked it. Tap one for how many explorers; friends' names show." Not remembered between
-     sessions.
+   - Toggle: **Community map** / "How warm every hex is,
+     whoever walked it. Tap one for how many explorers; friends' names show." (the last part only signed in).
+     On by default, remembered.
 3. **WALKING**
    - "Count hexes when": **Walking · 9 km/h** / **Walk + run · 16 km/h**
    - "Ignore GPS fixes worse than": **25 m · 40 m · 75 m · 150 m**
@@ -381,7 +381,7 @@ Opened from the gear in Me. Title "Settings" with a close (✕) button.
    - Platform tip (see §3).
 4. **PRIVACY & DATA** (list card)
    - Privacy zones › "0 of 3"
-   - Import GPX › "Strava, Komoot…"
+   - Import GPX › "Last 7 days"
    - Export backup ›
    - Restore backup › "Merges"
    - Clear everything (red)
@@ -710,8 +710,9 @@ the first gets "Checked in · waiting for a friend to check in here" → the sec
 
 Settings → _Import GPX_ → choose one or more files → each track is replayed
 through the same walking filter → map fits to the imported area → toast
-"Imported 3 walks · 12.4 km · 210 new hexes". Files without timestamps are
-skipped with a reason.
+"Imported 3 walks · 12.4 km · 210 new hexes". Files without timestamps,
+walks older than 7 days, and walks or files already imported are skipped with a
+reason.
 
 ---
 
@@ -1040,6 +1041,9 @@ localised. Points are written "pts".
 - Restored · N new hexes merged, nothing deleted
 - Imported N walks · X km · N new hexes
 - Skipped file.gpx: no timestamps, so walking can't be verified
+- Skipped file.gpx: older than a week. Only walks from the last 7 days can be imported
+- Skipped file.gpx: already imported
+- Added N hexes and N walks from this phone to your account
 - Stop your walk before importing
 - All cleared
 - Privacy zone added at the map centre / Zone removed

@@ -57,9 +57,9 @@ explored yet.
 - **Trends**: new hexes, points or distance per day, week or month. Private:
   worked out on your device.
 - **Unexplored grid**: an outline of the hexes you haven't visited yet.
-- **GPX import**: bring in past walks exported from Strava, Komoot, Garmin and
+- **GPX import**: bring in recent walks exported from Strava, Komoot, Garmin and
   similar apps. Imported tracks get the same walking-only check, so the file
-  needs timestamps.
+  needs timestamps. Only walks from the last 7 days, and each walk only once.
 - **Backup / restore** as JSON. Your map lives on your device (`localStorage`).
   If you sign in, it also comes back from your account after a reinstall or on
   a new phone: your hexes, visit counts and walks are merged in, nothing lost.
@@ -136,7 +136,11 @@ Sign in with an emailed code to make Scoop social:
   most, and only once you're well inside its hex.
 - **Community map**: every street hex anyone walked, shaded by how warm it still is
   (the same heat the district card averages). Strangers show as a count, never a
-  name; your friends' names show, plus who got there first.
+  name; your friends' names show, plus who got there first. It's on under both
+  home tabs and for people who haven't signed in yet (heat and counts only), and
+  never drawn under your own hexes, so yours stay solid. Settings can turn it off.
+- **Walk first, sign in later**: hexes and walks recorded before you sign in are
+  added to your account on the first sync after you do.
 - **Badges and streaks**: 12 badges, plus your current and best daily walking streak.
 
 What gets uploaded: hex ids with their first and last visit times, visit

@@ -652,6 +652,25 @@
     return m ? m[1].toUpperCase() : null;
   }
 
+  /** GPX imports: only walks from the last week, and each one only once. */
+  const GPX_MAX_AGE_MS = 7 * DAY_MS;
+  const GPX_FUTURE_SLACK_MS = 10 * 60000; // a phone clock a few minutes ahead is fine
+
+  /**
+   * Why a recorded track can't be imported, or null if it can.
+   * points: [{time}] in order; walks: [{start}] already on this device
+   * (including those restored from your account).
+   */
+  function gpxImportProblem(points, walks, now = Date.now()) {
+    if (!points || !points.length) return 'no points in this track';
+    const start = points[0].time;
+    const end = points[points.length - 1].time;
+    if (start < now - GPX_MAX_AGE_MS) return 'older than a week. Only walks from the last 7 days can be imported';
+    if (end > now + GPX_FUTURE_SLACK_MS) return 'its times are in the future';
+    if ((walks || []).some((w) => w.start === start)) return 'already imported';
+    return null;
+  }
+
   /** Pull an invite code out of a pasted link or code. */
   function parseInvite(text) {
     // A personal code ("ZAM-7KQ2-XM4P": one person, 7 days), or an old-style permanent one.
@@ -669,6 +688,6 @@
     landmarksToAlert, landmarkRating, pruneAlerted, ordinal,
     FIRSTS, FIRST_GLYPHS, newFirsts, walkHeadline, NEAR_METERS, WARMTH_GOAL, firstsDone, nextFirst, pickWelcome, walkDistance,
     WEEKDAYS, CHECK_IN_BEFORE_MS, CHECK_IN_AFTER_MS, circleSchedule, nameList, whoIsIn, walkWhen, checkInOpen, togetherHexes,
-    parseCircleInvite, releaseNumber, updateAvailable, boxCells,
+    parseCircleInvite, releaseNumber, updateAvailable, boxCells, gpxImportProblem, GPX_MAX_AGE_MS,
   };
 });
