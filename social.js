@@ -256,26 +256,11 @@
   // ---------- share card ----------
 
   async function shareCard() {
+    const cards = window.scoopCards;
     const res = S.BASE_RES;
-    const W = 1080;
-    const H = 1350;
     const frame = { x: 40, y: 170, w: 1000, h: 880 };
-    const canvas = h('canvas', { width: W, height: H });
-    const ctx = canvas.getContext('2d');
-    const display = "'Bricolage Grotesque', system-ui, sans-serif";
-    const body = "'Instrument Sans', system-ui, sans-serif";
-
-    ctx.fillStyle = '#F5F0E8';
-    ctx.fillRect(0, 0, W, H);
-
-    ctx.fillStyle = '#1E1A16';
-    ctx.font = `700 68px ${display}`;
-    ctx.fillText('Scoop', 48, 112);
-    ctx.fillStyle = '#6E655B';
-    ctx.font = `500 32px ${body}`;
-    ctx.textAlign = 'right';
-    ctx.fillText(new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }), W - 48, 108);
-    ctx.textAlign = 'left';
+    const { canvas, ctx } = cards.newCard();
+    cards.header(ctx);
 
     // Hexes in the current view, minus anything in a privacy zone.
     const bounds = map.getBounds();
@@ -355,22 +340,10 @@
       [S.formatNum(totalKm), 'km walked'],
       [S.walks.length.toLocaleString(), 'walks'],
     ];
-    const colW = (W - 80) / stats.length;
-    stats.forEach(([num, lbl], i) => {
-      const x = 40 + colW * i + colW / 2;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = i === 0 ? '#E0301E' : '#1E1A16';
-      ctx.font = `700 60px ${display}`;
-      ctx.fillText(num, x, 1152);
-      ctx.fillStyle = '#6E655B';
-      ctx.font = `500 28px ${body}`;
-      ctx.fillText(lbl, x, 1196);
-    });
-    ctx.fillStyle = '#0B7A62';
-    ctx.font = `600 28px ${body}`;
-    ctx.fillText('Exploring my city on foot, one hexagon at a time', W / 2, 1290);
+    cards.statRow(ctx, stats);
+    cards.footer(ctx, 'Exploring my city on foot, one hexagon at a time');
 
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    const blob = await cards.toBlob(canvas);
     try {
       await shareFile(blob, `scoop-${new Date().toISOString().slice(0, 10)}.png`, 'My Scoop map');
     } catch (err) {
@@ -855,7 +828,19 @@
       h('span', { class: 'card-body' }, 'Sign in to compare maps, climb your district\'s ranks and race in challenges. Your map stays on this phone either way.'),
       h('button', { class: 'btn md', onclick: openSignIn }, session ? 'Finish signing in' : 'Sign in')));
     fill($('meAreas'));
+    fill($('mePlaces'));
     if (!profile) return;
+    // Places you've explored (places.js): one row that opens the full list.
+    if (window.scoopKit.loadPlaces) {
+      window.scoopKit.loadPlaces({ fresh: true }).then((rows) => {
+        const line = core.placesLine(core.placeCounts(rows));
+        fill($('mePlaces'), h('div', { class: 'list-card' },
+          h('button', { class: 'list-row', onclick: () => window.scoopKit.openPlaces() },
+            h('span', {}, 'Places you\'ve explored'),
+            h('span', { class: 'row-val' }, line || 'None yet'),
+            h('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))));
+      }).catch(() => { /* offline: leave it out */ });
+    }
     try {
       const [badges, board] = await Promise.all([
         sb.from('badges').select('badge_key, earned_at').eq('user_id', uid()).then(check),
@@ -3046,7 +3031,7 @@
 
   // What circles.js builds on.
   window.scoopKit = {
-    sb, check, fail, h, fill, sheetHead, avatar, nameOf, initialOf, fmtKm, distance, shareText, cancelled, PUBLIC_URL,
+    sb, check, fail, h, fill, sheetHead, avatar, nameOf, initialOf, fmtKm, fmtPts, distance, shareText, shareFile, cancelled, PUBLIC_URL,
     uid, get profile() { return profile; }, get session() { return session; },
     openSignIn, hereCell, isHidden: (cell) => isHidden(cell), loadFriends, renewal,
     hood: () => hood, place: () => place, hoodName, districtOf, openFirsts, forgetFirsts: () => { firstsCache = null; }, loadFirsts,

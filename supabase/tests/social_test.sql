@@ -1023,6 +1023,47 @@ select test.ok((select district_name from public.friend_stats() where username =
 reset role;
 update public.profiles set home_district = null, home_set_at = null where username = 'alice';
 
+-- ---------- places you've explored ----------
+reset role;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000e', 'erin@example.com');
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
+insert into public.profiles (id, username) values (auth.uid(), 'erin');
+select public.sync_cells(jsonb_build_array(
+  jsonb_build_object('c', '8a3e6281ba1ffff', 't', test.ms('10 days'), 'a', '["r1","r2","r10"]'::jsonb),
+  jsonb_build_object('c', '8a3e6281ba17fff', 't', test.ms('2 days'), 'a', '["r1","r2","r10"]'::jsonb),
+  jsonb_build_object('c', '8a3e628c24cffff', 't', test.ms(), 'a', '["r1","r2","r20"]'::jsonb),
+  jsonb_build_object('c', '8a3e62ba382ffff', 't', test.ms(), 'a', '["", "", "r900000000012"]'::jsonb),
+  jsonb_build_object('c', '8a1f1d48945ffff', 't', test.ms())));
+create temp table erin_places as select row_number() over () as ord, * from public.my_places();
+select test.ok((select hexes = 4 and name = 'Egypt' and country is null from erin_places where kind = 'country' and id = 'r1'),
+  'places: a country with all its hexes');
+select test.ok((select hexes = 4 and country = 'r1' from erin_places where kind = 'city' and id = 'r2'),
+  'places: a city knows its country');
+select test.ok((select hexes = 2 and name = 'Zamalek' and city = 'r2' and country = 'r1'
+      and first_visited < now() - interval '9 days' and last_visited > now() - interval '3 days'
+    from erin_places where kind = 'district' and id = 'r10'),
+  'places: a district knows its city and country, and when you first and last walked it');
+select test.ok((select hexes = 1 and city = 'r2' and country = 'r1' from erin_places
+    where kind = 'district' and id = 'r900000000012'),
+  'places: an own district gets the parents the server learned');
+select test.ok((select count(*) = 1 and sum(hexes) = 1 and min(id) is null from erin_places where kind = 'none'),
+  'places: hexes nobody placed yet are one row');
+select test.ok((select count(*) from erin_places) = 6, 'places: nothing else');
+select test.ok((select array_agg(kind order by ord) from erin_places)
+    = array['country', 'city', 'district', 'district', 'district', 'none'], 'places: countries first, then cities, then districts');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+create temp table alice_places as select * from public.my_places();
+reset role;
+select test.ok((select hexes from alice_places where kind = 'country' and id = 'r1')
+    = (select count(*) from public.user_cells where user_id = '00000000-0000-0000-0000-00000000000a' and country = 'r1'),
+  'places: only your own hexes count');
+select test.ok(not exists (select 1 from alice_places where kind = 'none')
+    or (select hexes from alice_places where kind = 'none')
+      = (select count(*) from public.user_cells where user_id = '00000000-0000-0000-0000-00000000000a'
+        and country is null and city is null and district is null),
+  'places: and your own unplaced ones');
+
 -- ---------- anon and account deletion ----------
 reset role;
 set role anon;
@@ -1032,6 +1073,7 @@ select test.throws($$ select public.leaderboard() $$, 'anon cannot call the API'
 select test.throws($$ select * from public.my_cells() $$, 'anon cannot read hexes');
 select test.throws($$ select * from public.landmarks_near(array['873e6281bffffff']) $$, 'anon cannot read landmarks');
 select test.throws($$ select * from public.areas $$, 'anon cannot read areas');
+select test.throws($$ select * from public.my_places() $$, 'anon has no places');
 
 reset role;
 set role authenticated;

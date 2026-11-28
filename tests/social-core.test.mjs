@@ -475,3 +475,49 @@ test('the community map asks about the blocks you are looking at', () => {
     assert.ok(Math.abs(clat - lat) < 0.02 && Math.abs(clng - lng) < 0.02, 'nowhere else');
   }
 });
+
+// ---------- places you've explored ----------
+
+const PLACES = [
+  { kind: 'country', id: 'r1', name: 'Egypt', hexes: 9 },
+  { kind: 'country', id: 'r5', name: 'Greece', hexes: 2 },
+  { kind: 'city', id: 'r2', name: 'Cairo', country: 'r1', hexes: 6 },
+  { kind: 'city', id: 'r3', name: 'Giza', country: 'r1', hexes: 2 },
+  { kind: 'city', id: 'r6', name: 'Athens', country: 'r9', hexes: 1 },
+  { kind: 'district', id: 'r10', name: 'Zamalek', country: 'r1', city: 'r2', hexes: 2 },
+  { kind: 'district', id: 'r20', name: 'Maadi', country: 'r1', city: 'r2', hexes: 4 },
+  { kind: 'district', id: 'r30', name: null, country: 'r1', city: 'r77', hexes: 1 },
+  { kind: 'district', id: 'r40', name: 'Plaka', country: null, city: null, hexes: 1 },
+  { kind: 'none', id: null, name: null, hexes: 3 },
+];
+
+test('place counts leave out unplaced hexes', () => {
+  assert.deepEqual(core.placeCounts(PLACES), { countries: 2, cities: 3, districts: 4 });
+  assert.deepEqual(core.placeCounts([]), { countries: 0, cities: 0, districts: 0 });
+  assert.deepEqual(core.placeCounts(null), { countries: 0, cities: 0, districts: 0 });
+});
+
+test('places line reads naturally', () => {
+  assert.equal(core.placesLine({ countries: 3, cities: 7, districts: 19 }), '3 countries · 7 cities · 19 districts');
+  assert.equal(core.placesLine({ countries: 1, cities: 1, districts: 1 }), '1 country · 1 city · 1 district');
+  assert.equal(core.placesLine({ countries: 1, cities: 0, districts: 2 }), '1 country · 2 districts');
+  assert.equal(core.placesLine({ countries: 0, cities: 0, districts: 0 }), '');
+});
+
+test('places tree nests districts in cities in countries, biggest first', () => {
+  const { countries, unplaced } = core.placesTree(PLACES);
+  assert.equal(unplaced, 3);
+  assert.deepEqual(countries.map((c) => c.id), ['r1', 'r5', null]);
+  const egypt = countries[0];
+  assert.deepEqual(egypt.cities.map((c) => c.id), ['r2', 'r3']);
+  assert.deepEqual(egypt.cities[0].districts.map((d) => d.id), ['r20', 'r10']);
+  assert.deepEqual(egypt.other.map((d) => d.id), ['r30'], 'a district whose city you have no row for');
+  assert.deepEqual(countries[1].cities, []);
+  const loose = countries[2];
+  assert.deepEqual(loose.cities.map((c) => c.id), ['r6'], 'a city whose country you have no row for');
+  assert.deepEqual(loose.other.map((d) => d.id), ['r40']);
+});
+
+test('places tree with nothing walked', () => {
+  assert.deepEqual(core.placesTree([]), { countries: [], unplaced: 0 });
+});
