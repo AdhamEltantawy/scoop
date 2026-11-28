@@ -22,9 +22,60 @@
     (!S.isNative && location.protocol.startsWith('http') ? location.origin + location.pathname : 'https://adhameltantawy.github.io/scoop/');
   const sb = cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase
     ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: authStorage() },
     })
     : null;
+
+  /**
+   * Where the login is kept. In the Android app, the WebView's localStorage
+   * reaches the disk lazily: when Android killed the app soon after the token
+   * was refreshed, the refreshed token was lost and the app came back with the
+   * old one. Supabase treats a reused refresh token as stolen and revokes the
+   * whole session, so people were signed out at random. The app keeps it in
+   * Android's own preferences instead (written before the app is stopped),
+   * and still mirrors it to localStorage for gate.js. The web app is
+   * unchanged (undefined: Supabase's default, localStorage).
+   */
+  function authStorage() {
+    const cap = window.Capacitor;
+    if (!(cap && cap.isNativePlatform && cap.isNativePlatform()) || !window.capacitorExports) return undefined;
+    const prefs = window.capacitorExports.registerPlugin('Preferences');
+    const local = {
+      get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+      set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* full */ } },
+      remove: (k) => { try { localStorage.removeItem(k); } catch (e) { /* fine */ } },
+    };
+    return {
+      async getItem(key) {
+        try {
+          const { value } = await prefs.get({ key });
+          if (value != null) return value;
+        } catch (e) {
+          return local.get(key); // no plugin in this build: as before
+        }
+        // First start after the update: the login is still only in localStorage.
+        const old = local.get(key);
+        if (old != null) prefs.set({ key, value: old }).catch(() => { /* try again next save */ });
+        return old;
+      },
+      async setItem(key, value) {
+        local.set(key, value);
+        try { await prefs.set({ key, value }); } catch (e) { /* localStorage has it */ }
+      },
+      async removeItem(key) {
+        local.remove(key);
+        try { await prefs.remove({ key }); } catch (e) { /* gone from localStorage */ }
+      },
+    };
+  }
+
+  // Signing out on purpose (Sign out, a different email, deleting the
+  // account), so the "you were signed out" notice only shows when it wasn't.
+  let signingOut = false;
+  const signOut = async () => {
+    signingOut = true;
+    try { await sb.auth.signOut(); } finally { setTimeout(() => { signingOut = false; }, 2000); }
+  };
 
   const ZONES_KEY = 'scoop.zones.v1';
   const SYNC_KEY = 'scoop.sync.v1';
@@ -71,6 +122,10 @@
     if (error) throw error;
     return data;
   }
+
+  /** Not signed in as far as the server is concerned (expired token, or no session). */
+  const isAuthError = (err) => !!err && (err.code === '42501' || err.status === 401 || err.status === 403 ||
+    /permission denied|jwt expired|not signed in/i.test(err.message || ''));
 
   const distance = (a, b) => h3.greatCircleDistance([a.lat, a.lng], [b.lat, b.lng], h3.UNITS.m);
   const nameOf = (p) => (p ? p.display_name || p.username : 'Someone');
@@ -564,6 +619,9 @@
 
   async function setSession(next) {
     const changed = uid() !== (next ? next.user.id : null);
+    // Signed out without asking (the session expired or was revoked): say so,
+    // instead of quietly turning into the signed-out app.
+    const dropped = changed && !next && !!profile && !signingOut;
     session = next;
     if (!changed && profile) return;
     profile = null;
@@ -581,6 +639,7 @@
     updateIdentity();
     if (profile) onProfileReady();
     else reloadLandmarks(); // signed out: clear them
+    if (dropped) toast('You were signed out. Sign in again to keep syncing · your map stays on this phone', 6000);
     if (S.currentSheet() === 'signinSheet') {
       if (profile) {
         S.closeSheet();
@@ -755,7 +814,7 @@
     cta,
     step === 0 ? h('span', { class: 'fine' }, 'Only hex ids, visit counts, visit times and walk totals are uploaded — never your GPS tracks. ' +
       'Hexes inside your privacy zones are never uploaded.') : null,
-    step === 2 ? h('button', { class: 'btn ghost', type: 'button', onclick: () => sb.auth.signOut() }, 'Use a different email') : null));
+    step === 2 ? h('button', { class: 'btn ghost', type: 'button', onclick: () => signOut() }, 'Use a different email') : null));
     cta.disabled = !valid();
   }
 
@@ -863,7 +922,7 @@
         h('button', { class: 'list-row danger', onclick: deleteAccount }, h('span', {}, 'Delete account'))),
       h('button', {
         class: 'btn outline',
-        onclick: async () => { await sb.auth.signOut(); S.closeSheet(); toast('Signed out · your map stays on this phone'); },
+        onclick: async () => { await signOut(); S.closeSheet(); toast('Signed out · your map stays on this phone'); },
       }, 'Sign out')));
   });
 
@@ -880,7 +939,7 @@
       check(await sb.rpc('delete_my_account'));
       syncState = { uid: null, cells: {}, walks: [] };
       saveSync();
-      await sb.auth.signOut();
+      await signOut();
       S.closeSheet();
       toast('Account deleted');
     } catch (err) {
@@ -1428,7 +1487,8 @@
 
   function drawCommunity() {
     clearTimeout(communityTimer);
-    if (!communityOn) {
+    // Signed out (or the session lapsed), community_heat() answers "permission denied".
+    if (!communityOn || !profile) {
       communityLayer.clearLayers();
       communityKey = '';
       return;
@@ -1476,6 +1536,10 @@
         }
       } catch (err) {
         communityKey = '';
+        communityLayer.clearLayers();
+        // A lapsed session: the map just goes without the layer. Signing in
+        // again redraws it; a toast on every pan would only nag.
+        if (isAuthError(err)) return;
         fail(err);
       }
     }, 600);
@@ -1915,12 +1979,28 @@
   const kindOf = (l) => core.LANDMARK_KINDS[l.kind] || { icon: '⚑', label: 'Landmark' };
   const blockOf = (lat, lng) => h3.latLngToCell(lat, lng, LANDMARK_BLOCK_RES);
 
+  // A block asked for while another was loading, fetched as soon as that's done.
+  let landmarksWanted = null;
+  const LANDMARK_TIMEOUT_MS = 20000;
+
   async function loadLandmarks(block) {
-    if (!profile || !block || landmarksLoading) return;
+    if (!profile || !block) return;
+    // One at a time, but never drop the newest ask: at start the map centre
+    // loads before the first GPS fix, and the block you're actually in used
+    // to wait for a fix that might not come while you stand still.
+    if (landmarksLoading) { landmarksWanted = block; return; }
     landmarksLoading = true;
+    landmarksWanted = null;
     const disk = h3.gridDisk(block, 1);
+    // A request that never answers (the app went to the background, the
+    // network switched) used to leave landmarksLoading stuck: no landmarks
+    // again until a restart. Give up after a while and let the retry run.
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), LANDMARK_TIMEOUT_MS) : null;
     try {
-      const rows = check(await sb.rpc('landmarks_near', { blocks: disk }));
+      let q = sb.rpc('landmarks_near', { blocks: disk });
+      if (ctl) q = q.abortSignal(ctl.signal);
+      const rows = check(await q);
       landmarksByCell = new Map();
       landmarksById = new Map();
       for (const r of rows) {
@@ -1941,8 +2021,12 @@
       // Offline or not signed in any more: try again in a minute.
       landmarksLoadedAt = Date.now() - LANDMARK_REFRESH_MS + LANDMARK_RETRY_MS;
     } finally {
+      clearTimeout(timer);
       landmarksLoading = false;
     }
+    const next = landmarksWanted;
+    if (next && !landmarkBlocks.has(next)) loadLandmarks(next);
+    else landmarksWanted = null;
   }
 
   /**
@@ -2053,6 +2137,13 @@
     const c = map.getCenter();
     const block = blockOf(c.lat, c.lng);
     if (!landmarkBlocks.has(block) || Date.now() - landmarksLoadedAt > LANDMARK_REFRESH_MS) loadLandmarks(block);
+  });
+
+  // Back in the app: landmarks may have changed (or the last load failed while
+  // in the background).
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !profile) return;
+    if (Date.now() - landmarksLoadedAt > LANDMARK_RETRY_MS) reloadLandmarks();
   });
 
   // Every GPS fix, walk or not: keep the landmarks around you loaded and look
@@ -2510,7 +2601,10 @@
   // The place the home panel shows: your district, or, where OSM has none (El
   // Gouna), the city-level area it has (the governorate).
   const PLACE_KEY = 'scoop.place.v1';
-  /** @type {{id:string|null,name:string|null,kind:'district'|'city'|null}} */
+  // How far from where it was last confirmed the place is kept while the hex
+  // you're on hasn't been looked up yet (a district is a few km across).
+  const PLACE_KEEP_METERS = 1500;
+  /** @type {{id:string|null,name:string|null,kind:'district'|'city'|null,at?:{lat:number,lng:number}}} */
   let place = loadJSON(PLACE_KEY, null) || (hood.id ? { ...hood, kind: 'district' } : { id: null, name: null, kind: null });
   let pulseBlock = null;
   let pulseAt = 0;
@@ -2572,29 +2666,67 @@
     $('mapHint').hidden = !nearbyCount();
   }
 
+  /**
+   * Where you are, from the hex you're standing in. `known` is false while
+   * that hex's area hasn't been looked up yet: that says nothing about where
+   * you are, so it must not count as "outside every district".
+   */
+  function whereAt(latlng) {
+    const cell = h3.latLngToCell(latlng.lat, latlng.lng, S.BASE_RES);
+    if (!Areas) return { known: true, district: null, city: null };
+    if (!Areas.of(cell)) return { known: false, district: null, city: null };
+    const district = districtOf(latlng);
+    return { known: true, district, city: district ? null : cityOf(latlng) };
+  }
+
+  // Signed in, the hex you're standing in is looked up straight away (before,
+  // only walked hexes were, at sync), at most once a minute per hex.
+  const lookedUp = new Map();
+  function lookUpHere(cell) {
+    if (!Areas || !profile || navigator.onLine === false) return;
+    if (Date.now() - (lookedUp.get(cell) || 0) < 60000) return;
+    lookedUp.set(cell, Date.now());
+    Areas.resolve([cell]).then((left) => {
+      if (!left && S.position()) loadPulse(S.position().latlng);
+    }).catch(() => { /* next fix tries again */ });
+  }
+
   /** Fetch the pulse for where you are. `force` skips the "fetched lately" check. */
   async function loadPulse(latlng, force = false) {
     if (!latlng) return pulse;
     const cell = h3.latLngToCell(latlng.lat, latlng.lng, S.BASE_RES);
     if (isHidden(cell)) return pulse; // never look anything up from inside a privacy zone
     if (Areas) await Areas.ready;
-    const here = districtOf(latlng);
+    const w = whereAt(latlng);
+    // Not looked up yet: keep the place you were in while it's close (GPS
+    // jitter onto an untagged hex used to flash the old stats card), and drop
+    // it once you're well away from it (no claiming a district you left).
+    let here = w.district;
+    let next;
+    if (!w.known) {
+      lookUpHere(cell);
+      const near = place.id && place.at && distance(latlng, place.at) <= PLACE_KEEP_METERS;
+      here = near && hood.id ? hood : null;
+      next = near ? place : { id: null, name: null, kind: null };
+    } else {
+      next = w.district ? { ...w.district, kind: 'district' } : w.city ? { ...w.city, kind: 'city' } : { id: null, name: null, kind: null };
+    }
     if (here && (here.id !== hood.id || here.name !== hood.name)) {
-      hood = here;
+      hood = { id: here.id, name: here.name };
       saveJSON(HOOD_KEY, hood);
     } else if (!here && hood.id) {
       // You're somewhere Scoop has no district for (yet): don't keep claiming the last one.
       hood = { id: null, name: null };
       saveJSON(HOOD_KEY, hood);
     }
-    // The district, else the city-level area; none when neither is known yet.
-    const city = here ? null : cityOf(latlng);
-    const next = here ? { ...here, kind: 'district' } : city ? { ...city, kind: 'city' } : { id: null, name: null, kind: null };
-    if (next.id !== place.id || next.name !== place.name || next.kind !== place.kind) {
-      place = next;
+    const moved = next.id !== place.id || next.name !== place.name || next.kind !== place.kind;
+    // Remember where the place was last confirmed, so "close to it" means something.
+    const stale = w.known && next.id && (!place.at || distance(place.at, latlng) > 100);
+    if (moved || stale) {
+      place = next.id ? { id: next.id, name: next.name, kind: next.kind, at: w.known ? latlng : place.at } : next;
       saveJSON(PLACE_KEY, place);
-      document.dispatchEvent(new CustomEvent('scoop:hood', { detail: place }));
     }
+    if (moved) document.dispatchEvent(new CustomEvent('scoop:hood', { detail: place }));
     const block = h3.latLngToCell(latlng.lat, latlng.lng, LANDMARK_BLOCK_RES);
     const fresh = block === pulseBlock && Date.now() - pulseAt < PULSE_REFRESH_MS;
     if (pulseLoading) return pulseLoading;

@@ -58,8 +58,8 @@
       ]);
       warmth = { ...r, district: d, guests: guests.length };
       ['hexes', 'warm', 'pct', 'mine_warm', 'mine_week', 'explorers'].forEach((k) => { warmth[k] = Number(warmth[k]) || 0; });
-      // A server that doesn't know city ids yet counts nothing there: keep the stats card.
-      if (d.kind === 'city' && !warmth.hexes) warmth = null;
+      // Nobody has walked here yet: the panel still shows, at 0%, with a
+      // reason to be the first (it used to fall back to the old stats card).
       warmthAt = Date.now();
     } catch (err) {
       // Offline: keep what we had (or the old stats card).
@@ -67,6 +67,9 @@
       loading = false;
     }
     render();
+    // You walked into another district while this was loading: catch up.
+    const now = currentDistrict();
+    if (now && now.id !== d.id) loadWarmth(true);
   }
 
   /** Days until the week's Sunday-night finish. */
@@ -99,12 +102,14 @@
   }
 
   /**
-   * The map follows the tab: the district tab shows everyone's warmth. Told
-   * only when it changes, since the map redraws every time it's told.
+   * The map follows the tab: the district tab shows everyone's warmth. Only
+   * while the panel is showing: signed out, or with no district, there's no
+   * tab, and asking for everyone's hexes then ended in "permission denied".
+   * Told only when it changes, since the map redraws every time it's told.
    */
   let communityApplied = null;
   function syncCommunity() {
-    const want = face === 'place';
+    const want = !!(warmth && kit.profile) && face === 'place';
     if (communityApplied === want) return;
     communityApplied = want;
     kit.setCommunity(want);
@@ -201,6 +206,10 @@
         others.length ? `${core.nameList(others)} ${others.length === 1 ? 'is' : 'are'} in` : 'Say if you’re coming',
         'Open', () => window.scoopCircles.openIntro());
     }
+    if (!w.hexes) {
+      return bannerRow('🏁', `Be the first to warm ${w.district.name}`,
+        'Nobody has walked here yet. Every hex you walk counts', null, null);
+    }
     const cooling = coolingNear();
     if (cooling.length) {
       return bannerRow('🔥', `${cooling.length} of your hexes near you are cooling`, 'Walk them this week to warm them back up', 'Show', () => showCells(cooling));
@@ -245,6 +254,7 @@
   }
 
   document.addEventListener('scoop:profile', (e) => {
+    communityApplied = null; // signed in (again): the community layer can draw now
     if (!e.detail.profile) { warmth = null; render(); return; }
     setTimeout(() => loadWarmth(true), 1500); // after the district you're in is known
   });

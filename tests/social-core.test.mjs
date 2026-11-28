@@ -133,6 +133,13 @@ test('areas: city is the tagged city, district the next level down', () => {
   // No level 8: the deepest of 4–7.
   const shallow = core.pickAreas([rel(1, 2), rel(5, 4), rel(6, 6), rel(9, 7)]);
   assert.deepEqual([shallow.city.id, shallow.district], ['r9', null]);
+  // Indonesia: the regency is the city and the kecamatan the district, even
+  // where a village is tagged as a town.
+  const bali = core.pickAreas([rel(1, 2, { 'ISO3166-1': 'ID' }), rel(20, 4), rel(21, 5), rel(22, 6), rel(23, 7, { place: 'town' })]);
+  assert.deepEqual([bali.city.id, bali.district.id], ['r21', 'r22']);
+  // A country without its own rule keeps the general one.
+  const egypt = core.pickAreas([rel(1, 2, { 'ISO3166-1': 'EG' }), rel(30, 4)]);
+  assert.deepEqual([egypt.city.id, egypt.district], ['r30', null]);
   // Not administrative, or no levels at all.
   assert.deepEqual(core.pickAreas([{ id: 3, tags: { boundary: 'postal_code', admin_level: '8' } }]),
     { country: null, city: null, district: null });
