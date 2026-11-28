@@ -352,7 +352,8 @@ Opened from the Me button.
    Earned ones are ember red with white glyphs; unearned are grey. Long-press /
    hover shows the description (title attribute only).
 6. **Places you've explored** (signed in): one row, "Places you've explored ·
-   3 countries · 7 cities · 19 districts ›", that opens the Places sheet (8.1a).
+   3 countries · 7 cities · 19 districts ›", that opens the Places sheet (8.1a),
+   and **See your profile** › "Friends only" / "Public" (8.9).
 7. **Your areas** (signed in): list of district, city, country with "#12 of 340"
    and a green "top 3.5%".
 8. **Share my map as an image** (outline button).
@@ -414,7 +415,9 @@ Opened from the gear in Me. Title "Settings" with a close (✕) button.
 5. **Account**
    - Signed out: _Sign in_ outline button.
    - Signed in: ACCOUNT label · Username and Display name fields · _Save
-     profile_ · list card: **Sync now** › "Synced 14:02" / "Not synced yet" /
+     profile_ · toggle **Public profile** / "Explorers who aren't your friends can
+     open your profile from the ranks: your name, score, badges and countries.
+     Never your map or districts." (off by default) · list card: **Sync now** › "Synced 14:02" / "Not synced yet" /
      "Offline · will sync when back online" / "Sync failed: …" · **Delete
      account** (red) · _Sign out_ outline button.
 6. Footnote: "Your map, walks, trends and privacy zones stay on this phone.
@@ -442,7 +445,7 @@ A 3-segment progress bar under the title.
 | --- | --- | --- | --- |
 | 1 | Sign in | "We'll email you a sign-in code. No password to remember." · Email field · footnote on what's uploaded | Send code |
 | 2 | Check your email | "Enter the code we sent to **you@…**." · large centred code field (6–10 digits, letter-spaced) · _Resend code_ link | Sign in |
-| 3 | Pick a name | Username (3–20, a–z 0–9 _) · Display name (optional, 40) · "Friends see your display name. Everyone else only ever sees "Explorer"." · _Use a different email_ | Start exploring |
+| 3 | Pick a name | Username (3–20, a–z 0–9 _) · Display name (optional, 40) · "Friends see your display name. Everyone else sees "Explorer", unless you make your profile public in Settings." · _Use a different email_ | Start exploring |
 
 The CTA stays disabled until the field is valid. Success toasts: "Signed in as
 Name" or "Welcome, Name".
@@ -490,7 +493,8 @@ Ranks).
   points in X yet".
 - **Rank list**: position · dot (green you, blue friend, grey stranger) · name ·
   value. Your row is tinted green and labelled "Name (you)". Strangers show as
-  "Explorer" in muted text. Gaps in ranking show "…".
+  "Explorer" in muted text, unless their profile is public. Gaps in ranking show "…".
+  Tapping any row with a name (a friend, or a public profile) opens their profile (8.9).
 - Footnotes explain fading points and the point values.
 
 **Challenges**
@@ -608,6 +612,29 @@ The swatches use heat colours: ember for new, orange for warmed. Only the first
 new badge is shown if several were earned at once.
 
 ---
+
+### 8.9 Profile
+
+Opened by tapping a name: a rank row (friends, and explorers with a public
+profile), a friend in the Friends tab (avatar or name), a name or avatar in the
+feed, or _See your profile_ on Me. Built from `profile_of()`.
+
+1. **Header**: avatar · name · "@username · joined Mar 2026" · a chip: **You**
+   (blue), **Friend** (green) or **Explorer** (grey).
+2. **Tiles**: score · hexes · best streak; for you and friends a second row:
+   points this week · km walked · walks.
+3. **PLACES EXPLORED**: "2 countries · 3 cities · 11 districts", "Walks most in
+   Zamalek" (you and friends only), and a chip per country. Yours adds _See all
+   your places_ (8.1a).
+4. **BADGES · 3 OF 12**: the same grid as Me, with the month each was earned
+   under it.
+5. **Actions** (list card): for a friend _Compare maps_; for anyone else _Report
+   or block Sara_ (8.5's menu); for you "Only friends can see this / Explorers
+   can see this · Settings ›".
+6. _Back_ to wherever it was opened from.
+
+Private (or blocked, banned, held): "This profile is private" / "Only their
+friends can see it. Ask them for an invite to compare maps."
 
 ## 9. Overlays: onboarding, dialog, banners, toasts
 
@@ -798,14 +825,21 @@ the feed: 👟 ⬡ 🗺️ 🌍 🏅 🚶 🔥 🌋 🏠 🤝 ☕ 📷).
 | GPS route | On device only | ✗ | ✗ |
 | Walks (distance, new hexes) | ✓ | ✓ (feed) | ✗ |
 | Check-ins | ✓ | ✓ (feed, pins) | ✗ |
-| Name on leaderboards | ✓ | ✓ | "Explorer" |
+| Name on leaderboards | ✓ | ✓ | "Explorer" (your name if your profile is public) |
 | District you walk most | ✓ | ✓ | ✗ |
 | Places you've explored (the list) | ✓ | ✗ | ✗ |
+| Your profile (8.9) | ✓ | ✓ | Only if you made it public |
+| On it: score, hexes, best streak, badges with dates, how many countries / cities / districts, which countries | ✓ | ✓ | ✓ (public only) |
+| On it: this week's points, km, walks, district you walk most | ✓ | ✓ | ✗ |
 | Who left a landmark | ✓ | ✓ | "another explorer" |
 | A landmark's contents | ✓ | After finding it | After finding it |
 | That you found their landmark | — | ✓ (the author, if you're friends) | ✗ |
 | Your vote on a landmark | ✓ | ✗ | ✗ |
 | Anything inside a privacy zone | ✓ (on device) | ✗ | ✗ |
+
+**Profiles** are hidden both ways once either of you blocks the other, from everyone once an account
+is banned, and from non-friends while someone has 3 open reports. A public profile can be reported by
+anyone who can see it.
 
 **Circles** (members aren't friends unless they are anyway): members see your first name, whether you're
 coming to its walks, your check-in at its meeting point, whether you walked at all that week (never when
@@ -1102,7 +1136,7 @@ design work.
 3. **Points are invisible during a walk.** The recording card shows new hexes and
    km, not points; points appear only on the summary.
 4. **Badges have no detail view.** Descriptions are in tooltips only, and there's
-   no progress ("62 of 100 hexes").
+   no progress ("62 of 100 hexes"). Profiles (8.9) at least show when each was earned.
 5. **Privacy zones are placed blind**: "at map centre", no drag, no preview
    before adding. Zones are only drawn after _Show on map_.
 6. **No moderation UI.** Landmarks can be voted down but not reported, and

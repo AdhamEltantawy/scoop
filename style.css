@@ -1109,3 +1109,12 @@ div.place-head { cursor: default; }
 .place-list > .place-head { min-height: 40px; padding: 8px 14px 8px 40px; font-size: 14px; border-top: 1px solid var(--line); }
 .place-list > .place-head .place-name { font-weight: 500; }
 .card-preview { display: block; align-self: center; height: min(380px, 60vh); max-width: 100%; aspect-ratio: 1080 / 1350; border-radius: 14px; background: var(--surface); object-fit: contain; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
+
+/* Profiles: tappable names, and the profile sheet */
+button.rank-row.tap { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.rank-row.tap:active { background: var(--surface-2); }
+.person-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.avatar-open { flex: none; align-self: flex-start; border: 0; padding: 0; background: transparent; cursor: pointer; border-radius: 50%; }
+.name-link { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.chip.status.me { background: var(--you-tint); color: var(--you); }
+.badge .when { font-size: 9px; color: var(--muted); }

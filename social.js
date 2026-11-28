@@ -81,7 +81,7 @@
   const SYNC_KEY = 'scoop.sync.v1';
   const INVITE_KEY = 'scoop.invite';
   const TAB_KEY = 'scoop.tab';
-  const PROFILE_COLS = 'id, username, display_name';
+  const PROFILE_COLS = 'id, username, display_name, public_profile';
   const AREA_WAIT_MS = 3 * 86400000;
   // How often an open app checks your account for walks from your other devices.
   const PULL_EVERY_MS = 2 * 60000;
@@ -135,6 +135,8 @@
   const avatar = (name, cls = '') => h('span', { class: `avatar ${cls}`, 'aria-hidden': 'true' }, initialOf(name));
   /** Reporting and blocking (moderation.js), once it has loaded. */
   const mod = () => (window.scoopKit && window.scoopKit.mod) || null;
+  /** Opens someone's profile (profile.js), once it has loaded. */
+  const openProfile = (id, back) => window.scoopKit && window.scoopKit.openProfile && window.scoopKit.openProfile(id, { back });
 
   const sheetHead = (title) => h('div', { class: 'sheet-head' },
     h('span', { class: 'sheet-title' }, title),
@@ -751,7 +753,7 @@
       f.username.addEventListener('input', () => { cta.disabled = !valid(); });
       content = [
         profileForm(f),
-        h('span', { class: 'card-note' }, 'Friends see your display name. Everyone else only ever sees "Explorer".'),
+        h('span', { class: 'card-note' }, 'Friends see your display name. Everyone else sees "Explorer", unless you make your profile public in Settings.'),
       ];
       submit = async () => {
         try {
@@ -838,7 +840,11 @@
           h('button', { class: 'list-row', onclick: () => window.scoopKit.openPlaces() },
             h('span', {}, 'Places you\'ve explored'),
             h('span', { class: 'row-val' }, line || 'None yet'),
-            h('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))));
+            h('span', { class: 'chev', 'aria-hidden': 'true' }, '›')),
+          window.scoopKit.openProfile ? h('button', { class: 'list-row', onclick: () => openProfile(uid(), S.openMe) },
+            h('span', {}, 'See your profile'),
+            h('span', { class: 'row-val' }, profile && profile.public_profile ? 'Public' : 'Friends only'),
+            h('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null));
       }).catch(() => { /* offline: leave it out */ });
     }
     try {
@@ -899,6 +905,7 @@
       h('span', { class: 'label' }, 'Account'),
       profileForm(f),
       h('button', { class: 'btn outline', type: 'submit' }, 'Save profile')),
+      publicProfileToggle(),
       h('div', { class: 'list-card' },
         h('button', { class: 'list-row', onclick: () => sync() },
           h('span', {}, 'Sync now'), h('span', { class: 'row-val', id: 'syncStatus' }, syncStatus), h('span', { class: 'chev' }, '›')),
@@ -910,6 +917,30 @@
         onclick: async () => { await signOut(); S.closeSheet(); toast('Signed out · your map stays on this phone'); },
       }, 'Sign out')));
   });
+
+  /** Settings: whether explorers who aren't your friends can open your profile. */
+  function publicProfileToggle() {
+    return h('button', {
+      type: 'button', class: 'toggle-row', role: 'switch', 'aria-checked': String(!!profile.public_profile),
+      onclick: async (e) => {
+        const btn = e.currentTarget;
+        const on = !profile.public_profile;
+        btn.setAttribute('aria-checked', String(on));
+        btn.disabled = true;
+        try {
+          profile = check(await sb.from('profiles').update({ public_profile: on }).eq('id', uid()).select(PROFILE_COLS).single());
+          toast(on ? 'Explorers can now open your profile' : 'Only friends can open your profile now');
+        } catch (err) {
+          btn.setAttribute('aria-checked', String(!on));
+          fail(err);
+        } finally {
+          btn.disabled = false;
+        }
+      },
+    }, h('span', {}, 'Public profile',
+      h('small', {}, 'Explorers who aren’t your friends can open your profile from the ranks: your name, score, badges and countries. Never your map or districts.')),
+    h('span', { class: 'switch' }, h('span')));
+  }
 
   async function deleteAccount() {
     const choice = await confirmDialog({
@@ -1111,10 +1142,14 @@
         reacts(),
       ];
     }
+    const open = !mine && who && who.id ? () => openProfile(who.id, backToSocial) : null;
     return h('div', { class: 'feed-item' },
-      avatar(nameOf(who), mine ? 'me' : ''),
+      open ? h('button', { class: 'avatar-open', type: 'button', 'aria-label': `Open ${nameOf(who)}'s profile`, onclick: open },
+        avatar(nameOf(who))) : avatar(nameOf(who), mine ? 'me' : ''),
       h('div', { class: 'feed-main' },
-        h('span', { class: 'feed-text' }, h('b', {}, h('bdi', {}, name)), ' ', text),
+        h('span', { class: 'feed-text' },
+          h('b', {}, open ? h('button', { class: 'name-link', type: 'button', onclick: open }, h('bdi', {}, name)) : h('bdi', {}, name)),
+          ' ', text),
         h('span', { class: 'feed-meta' }, h('span', {}, core.timeAgo(Date.parse(item.at)))),
         extra));
   }
@@ -1324,10 +1359,11 @@
       const showing = overlay && overlay.friend.id === p.id;
       return h('div', { class: 'person' },
         h('div', { class: 'person-main' },
-          avatar(nameOf(p)),
-          h('div', { class: 'person-who' },
-            h('span', { dir: 'auto' }, nameOf(p)),
-            h('small', {}, st ? [st.district_name, `${fmtPts(st.week)} pts this week`].filter(Boolean).join(' · ') : `@${p.username}`)),
+          h('button', { class: 'person-open', type: 'button', 'aria-label': `Open ${nameOf(p)}'s profile`, onclick: () => openProfile(p.id, backToSocial) },
+            avatar(nameOf(p)),
+            h('div', { class: 'person-who' },
+              h('span', { dir: 'auto' }, nameOf(p)),
+              h('small', {}, st ? [st.district_name, `${fmtPts(st.week)} pts this week`].filter(Boolean).join(' · ') : `@${p.username}`))),
           h('div', { class: 'person-end' },
             st ? h('span', { class: 'score' }, fmtPts(st.score)) : null,
             mod()
@@ -1553,7 +1589,13 @@
   const KIND_LABEL = { district: 'District', city: 'City', country: 'Country' };
 
   function rankRow(r, { me, friend, name, sub }) {
-    return h('div', { class: `rank-row${me ? ' me' : friend ? ' friend' : name ? '' : ' stranger'}` },
+    // Anyone with a name you can see (a friend, or a public profile) opens their profile.
+    const tap = !me && r.user_id;
+    return h(tap ? 'button' : 'div', {
+      class: `rank-row${me ? ' me' : friend ? ' friend' : name ? '' : ' stranger'}${tap ? ' tap' : ''}`,
+      type: tap ? 'button' : null,
+      onclick: tap ? () => openProfile(r.user_id, backToSocial) : null,
+    },
       h('span', { class: 'pos' }, String(r.rank)),
       h('span', { class: 'dot', 'aria-hidden': 'true' }),
       h('span', { class: 'who' }, h('span', { dir: 'auto' }, name || 'Explorer'), sub ? h('small', {}, sub) : null),
@@ -1615,7 +1657,8 @@
         i > 0 && r.rank > rows[i - 1].rank + 1 ? h('div', { class: 'rank-gap', 'aria-hidden': 'true' }, '…') : null,
         rankRow(r, { me: r.is_me, friend: r.is_friend, name: r.is_me ? myName : r.username ? nameOf(r) : null }),
       ])),
-      h('span', { class: 'fine' }, 'Points fade over 30 days, so ranks show who’s walking lately and anyone can climb. Non-friends always appear as “Explorer”.'));
+      h('span', { class: 'fine' }, 'Points fade over 30 days, so ranks show who’s walking lately and anyone can climb. ' +
+        'Explorers who aren’t your friends appear as “Explorer” unless they made their profile public; tap a name to open it.'));
   }
 
   /**
@@ -3039,7 +3082,8 @@
     // Everyone's warmth layer (Settings, and the home panel's district tab).
     setCommunity: (on) => { communityOn = !!on; communityKey = ''; drawCommunity(); },
     pulse: () => pulse,
-    reactBar, yourLandmarkCard,
+    reactBar, yourLandmarkCard, backToSocial,
+    compareWith: (friend) => showFriendOverlay(friend),
     LANDMARK_MAX_ACCURACY,
   };
   document.dispatchEvent(new CustomEvent('scoop:kit', { detail: window.scoopKit }));
