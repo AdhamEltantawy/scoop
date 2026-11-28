@@ -134,6 +134,17 @@ Sign in with an emailed code to make Scoop social:
   your friends see who left one. Up to 25 out at once, three of yours per hex; none
   inside privacy zones. You're told about a landmark once every 12 hours at
   most, and only once you're well inside its hex.
+- **Admin mode** (admins only): place a landmark by hand anywhere, without
+  walking there. Admins get an *Admin mode* switch in Settings. With it on, tap
+  any hex on the map: it's outlined and the usual *Leave a landmark* form opens
+  for it. These are ordinary landmarks from the admin's own account (friends
+  see their name, the usual points), but the 25-out and three-per-hex limits
+  don't apply. Privacy zones still do. Make someone an admin, or stop them
+  being one, in the SQL editor:
+  ```sql
+  insert into public.admins (user_id) select id from auth.users where email = 'you@example.com';
+  delete from public.admins where user_id = (select id from auth.users where email = 'you@example.com');
+  ```
 - **Community map**: every street hex anyone walked, shaded by how warm it still is
   (the same heat the district card averages). Strangers show as a count, never a
   name; your friends' names show, plus who got there first. It's on under both

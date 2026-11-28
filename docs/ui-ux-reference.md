@@ -422,6 +422,10 @@ Opened from the gear in Me. Title "Settings" with a close (✕) button.
      friends board. It arrives when Scoop next syncs." (on) · list card: **Sync now** › "Synced 14:02" / "Not synced yet" /
      "Offline · will sync when back online" / "Sync failed: …" · **Delete
      account** (red) · _Sign out_ outline button.
+   - Admins only, above the list card: toggle **Admin mode** / "Tap anywhere
+     on the map to leave a landmark there". Turning it on closes Settings with
+     the toast "Admin mode · tap the map to place a landmark". Remembered on
+     the device.
 6. Footnote: "Your map, walks, trends and privacy zones stay on this phone.
    Signed in, friends see which hexes you've explored — never when, and never
    your route."
@@ -567,6 +571,14 @@ or not.
   notifications are off.
 - **YOUR LANDMARKS · N/25**: each with "found 4× · 👍 2", "not found yet" or
   "hidden".
+
+**Admin placement** (Admin mode on, tap any hex on the map). The tapped hex is
+outlined until the sheet closes, and the same form opens for it:
+- No location blockers; the privacy-zone blocker still applies.
+- Sub-header "Admin · Zamalek · on the hex you tapped · explorers who pass
+  through get told".
+- Admins never see the limit messages, and their list reads **YOUR LANDMARKS · N**
+  (no /25), from the flag button too.
 
 **Several on one hex** (tap a pin with a count): "3 landmarks on this hex" ·
 "Tap one to check it off" or "Walk through this hex to find out what the hidden
