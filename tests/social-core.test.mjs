@@ -233,9 +233,26 @@ test('districts: Cairo landmarks land in the right district', async () => {
     [30.0560, 31.2010, 'Mohandessin'],     // Gameat el Dewal
     [29.9792, 31.1342, 'Giza / Haram'],    // Pyramids
     [30.0070, 30.9730, '6th of October'],  // Mall of Arabia
+    // Edges people walk, once just outside every district.
+    [30.0430, 31.2280, 'Zamalek'],         // Andalusian Garden, Gezira's east bank
+    [30.0390, 31.2212, 'Dokki'],           // by the Sheraton, on the Nile
+    [30.0370, 31.3327, 'Nasr City'],       // just above Mokattam
+    [30.0410, 31.5510, 'New Cairo'],       // its eastern edge
+    [29.9550, 31.3600, 'Wadi Degla'],      // the protectorate valley
+    [30.1060, 31.6380, 'Madinaty'],
+    // Red Sea and Alexandria.
+    [27.4050, 33.6750, 'El Gouna'],        // Abu Tig Marina
+    [27.2260, 33.8400, 'Hurghada'],        // the marina
+    [31.2140, 29.8856, 'Gomrok & Anfoushi'], // Qaitbay Citadel
+    [31.2015, 29.9010, 'Downtown Alexandria'], // Raml Station
+    [31.2089, 29.9092, 'Shatby & Azarita'],  // Bibliotheca Alexandrina
+    [31.2187, 29.9415, 'Sidi Gaber'],      // Sidi Gaber station
+    [31.2457, 29.9663, 'Roushdy & Stanley'], // San Stefano
+    [31.2700, 29.9980, 'Sidi Bishr & Miami'], // Miami
+    [31.2886, 30.0159, 'Montaza'],         // Montaza Palace
   ];
   for (const [lat, lng, name] of places) assert.equal(at(lat, lng), name, `${lat},${lng}`);
-  assert.equal(at(31.2001, 29.9187), undefined, 'Alexandria has none (yet)');
+  assert.equal(at(31.1310, 29.7800), undefined, 'outside the outlines (Agami): the city is used');
 });
 
 test('districts: names in districts.geojson match the ones migrations seed', async () => {

@@ -798,7 +798,7 @@ not a circle walk. A circle walk summary only shows the usual Renew chip for a
 co-walker who is due.
 
 **Areas**: each hex is tagged with country, city and district (from
-OpenStreetMap, or Scoop's own outlines for Cairo/Giza). There is no "my district"
+OpenStreetMap, or Scoop's own outlines for Cairo/Giza, Alexandria, El Gouna and Hurghada). There is no "my district"
 to choose (removed 2026-11-24, §23): the home panel shows the district you're in, and
 ranks, the weekly matchup and "local" status follow the district you score most in,
 with its city and country. Areas are never drawn on the map.
@@ -1317,8 +1317,8 @@ own circle's meeting point. Circles that welcome guests are **never pinned on th
 private until a guest is approved. Ranks, the weekly rival and "local" status use the derived district, so a
 commute doesn't flip them.
 
-Where OpenStreetMap has no district (El Gouna: only Egypt and the Red Sea governorate) the panel falls back to the
-city-level area: "You're in Red Sea", with the same numbers over every hex walked in it (`district_warmth()` accepts a
+Where neither OpenStreetMap nor Scoop's own outlines have a district (Dahab: only Egypt and the South Sinai governorate) the panel falls back to the
+city-level area: "You're in South Sinai", with the same numbers over every hex walked in it (`district_warmth()` accepts a
 city id, migration `20261126000000_area_warmth.sql`). Guest circles and landmark counts are left out there. Where
 neither is known yet (before the first fix, or a place never looked up) the card stays the stats it always was, and the
 saved place is cleared so it never claims one you've left. A server without the migration counts nothing for a city, and
