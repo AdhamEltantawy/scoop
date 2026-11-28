@@ -1444,15 +1444,18 @@ Signed in and in a known district, the stats card at the top becomes two pills: 
 (●●○ 2 of 3 days; tap to change the aim: 2, 3, 4, 5 or 7). Signed out, the stats card stays.
 
 **Suggested loops** are planned on the phone (`routes-core.js`) from OpenStreetMap streets (`streets.js`):
-- Streets come from Overpass in fixed ~1 km tiles, so a request never names the spot you're on. Tiles are kept
-  on the phone for two weeks (IndexedDB) and used when stale if Overpass can't be reached. Servers are tried in turn:
+- Streets come from Overpass in fixed ~1 km tiles, so a request never names the spot you're on. The tiles that
+  are missing are fetched in **one** request (a 20-minute loop needs up to 9 tiles), then kept on the phone for two
+  weeks (IndexedDB) and used when stale if Overpass can't be reached. Servers are tried in turn, 25 s each:
   `SCOOP_CONFIG.overpassUrl` if set, then overpass-api.de, then overpass.kumi.systems.
+- While it waits the card says "Planning loops…", and after 6 s explains that streets are being downloaded. If no
+  server answers (or after 70 s at most) it says why ("The street map server didn't answer", "You're offline…",
+  "No loop of that length fits…") with **Try again**, which asks the servers again straight away.
 - A few hundred loops are tried through two or three waypoints, each leg a shortest path that avoids streets already
   used; they're scored by the hexes they cross (cooling 3, never walked 2, grey 1.5, warm 0.3), less retraced streets
   and busy roads, and kept within 10% of the time picked. Hexes in privacy zones are never counted or shown.
 - Trunk roads are included (Cairo's bridges are tagged that way) but cost more to walk; an island whose bridges
   are missing from the data still gets loops.
-- If no streets can be had (offline on first use), the suggested-loop card doesn't show and the map looks as before.
 
 Not done: no analytics yet, so whether the cards lead to more walks isn't measured (log "opened while idle" and
 "started a walk, from which card"). "Same time again?" works only in the Android app. Loops are planned on the main

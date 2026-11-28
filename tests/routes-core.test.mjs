@@ -187,3 +187,20 @@ test('no loops when the time asked does not fit the streets around you', () => {
   const fragmentOnly = routes.buildGraph(gridWays().slice(-1), h3);
   assert.deepEqual(routes.suggestLoops(fragmentOnly, FRAGMENT, allNew), []);
 });
+
+test('missing tiles are fetched in one request and split back into tiles', () => {
+  const q = routes.overpassQuery(['30.05,31.21', '30.06,31.22']);
+  assert.ok(q.includes('(30.05,31.21,30.07,31.23)'), 'one box around both tiles');
+  assert.equal(routes.tileOf(30.0625, 31.2205), '30.06,31.22');
+  assert.equal(routes.tileOf(30.0699, 31.2299), '30.06,31.22');
+  assert.equal(routes.tileOf(30.07, 31.23), '30.07,31.23');
+  const way = (id, pts) => ({ type: 'way', id, nodes: pts.map((_, i) => id * 10 + i), geometry: pts.map(([lat, lon]) => ({ lat, lon })), tags: { highway: 'residential' } });
+  const inOne = way(1, [[30.061, 31.221], [30.062, 31.222]]);
+  const across = way(2, [[30.069, 31.225], [30.071, 31.225]]); // crosses into the tile to the north
+  const outside = way(3, [[30.081, 31.241], [30.082, 31.242]]);
+  const byTile = routes.waysByTile([inOne, across, outside], ['30.06,31.22', '30.07,31.22', '30.05,31.21']);
+  assert.deepEqual(byTile.get('30.06,31.22').map((w) => w.id), [1, 2]);
+  assert.deepEqual(byTile.get('30.07,31.22').map((w) => w.id), [2]);
+  assert.deepEqual(byTile.get('30.05,31.21'), [], 'a tile with no streets is kept as empty, not missing');
+  assert.equal(byTile.size, 3);
+});
