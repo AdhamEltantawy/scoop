@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached; map tiles come from the network
 // (the browser's normal HTTP cache keeps recently viewed tiles).
-const CACHE = 'scoop-shell-v24';
+const CACHE = 'scoop-shell-v25';
 const SHELL = [
   './',
   'index.html',
@@ -8,12 +8,15 @@ const SHELL = [
   'style.css',
   'app.js',
   'celebrate.js',
+  'cards.js',
   'config.js',
   'social-core.js',
   'areas.js',
   'districts.geojson',
   'social.js',
   'moderation.js',
+  'places.js',
+  'profile.js',
   'circles.js',
   'home.js',
   'update.js',

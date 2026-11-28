@@ -81,7 +81,7 @@
   const SYNC_KEY = 'scoop.sync.v1';
   const INVITE_KEY = 'scoop.invite';
   const TAB_KEY = 'scoop.tab';
-  const PROFILE_COLS = 'id, username, display_name';
+  const PROFILE_COLS = 'id, username, display_name, public_profile';
   const AREA_WAIT_MS = 3 * 86400000;
   // How often an open app checks your account for walks from your other devices.
   const PULL_EVERY_MS = 2 * 60000;
@@ -140,6 +140,8 @@
   const avatar = (name, cls = '') => h('span', { class: `avatar ${cls}`, 'aria-hidden': 'true' }, initialOf(name));
   /** Reporting and blocking (moderation.js), once it has loaded. */
   const mod = () => (window.scoopKit && window.scoopKit.mod) || null;
+  /** Opens someone's profile (profile.js), once it has loaded. */
+  const openProfile = (id, back) => window.scoopKit && window.scoopKit.openProfile && window.scoopKit.openProfile(id, { back });
 
   const sheetHead = (title) => h('div', { class: 'sheet-head' },
     h('span', { class: 'sheet-title' }, title),
@@ -261,26 +263,11 @@
   // ---------- share card ----------
 
   async function shareCard() {
+    const cards = window.scoopCards;
     const res = S.BASE_RES;
-    const W = 1080;
-    const H = 1350;
     const frame = { x: 40, y: 170, w: 1000, h: 880 };
-    const canvas = h('canvas', { width: W, height: H });
-    const ctx = canvas.getContext('2d');
-    const display = "'Bricolage Grotesque', system-ui, sans-serif";
-    const body = "'Instrument Sans', system-ui, sans-serif";
-
-    ctx.fillStyle = '#F5F0E8';
-    ctx.fillRect(0, 0, W, H);
-
-    ctx.fillStyle = '#1E1A16';
-    ctx.font = `700 68px ${display}`;
-    ctx.fillText('Scoop', 48, 112);
-    ctx.fillStyle = '#6E655B';
-    ctx.font = `500 32px ${body}`;
-    ctx.textAlign = 'right';
-    ctx.fillText(new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }), W - 48, 108);
-    ctx.textAlign = 'left';
+    const { canvas, ctx } = cards.newCard();
+    cards.header(ctx);
 
     // Hexes in the current view, minus anything in a privacy zone.
     const bounds = map.getBounds();
@@ -360,22 +347,10 @@
       [S.formatNum(totalKm), 'km walked'],
       [S.walks.length.toLocaleString(), 'walks'],
     ];
-    const colW = (W - 80) / stats.length;
-    stats.forEach(([num, lbl], i) => {
-      const x = 40 + colW * i + colW / 2;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = i === 0 ? '#E0301E' : '#1E1A16';
-      ctx.font = `700 60px ${display}`;
-      ctx.fillText(num, x, 1152);
-      ctx.fillStyle = '#6E655B';
-      ctx.font = `500 28px ${body}`;
-      ctx.fillText(lbl, x, 1196);
-    });
-    ctx.fillStyle = '#0B7A62';
-    ctx.font = `600 28px ${body}`;
-    ctx.fillText('Exploring my city on foot, one hexagon at a time', W / 2, 1290);
+    cards.statRow(ctx, stats);
+    cards.footer(ctx, 'Exploring my city on foot, one hexagon at a time');
 
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    const blob = await cards.toBlob(canvas);
     try {
       await shareFile(blob, `scoop-${new Date().toISOString().slice(0, 10)}.png`, 'My Scoop map');
     } catch (err) {
@@ -484,6 +459,8 @@
         toast(`Added ${what} from this phone to your account`, 5000);
         fromPhone = null;
       }
+      // Friends who passed you (the server notes it when they score).
+      checkRankPasses();
     } catch (err) {
       syncStatus = navigator.onLine ? `Sync failed: ${err.message}` : 'Offline · will sync when back online';
     } finally {
@@ -810,7 +787,7 @@
       f.username.addEventListener('input', () => { cta.disabled = !valid(); });
       content = [
         profileForm(f),
-        h('span', { class: 'card-note' }, 'Friends see your display name. Everyone else only ever sees "Explorer".'),
+        h('span', { class: 'card-note' }, 'Friends see your display name. Everyone else sees "Explorer", unless you make your profile public in Settings.'),
       ];
       submit = async () => {
         try {
@@ -887,7 +864,23 @@
       h('span', { class: 'card-body' }, 'Sign in to compare maps, climb your district\'s ranks and race in challenges. Your map stays on this phone either way.'),
       h('button', { class: 'btn md', onclick: openSignIn }, session ? 'Finish signing in' : 'Sign in')));
     fill($('meAreas'));
+    fill($('mePlaces'));
     if (!profile) return;
+    // Places you've explored (places.js): one row that opens the full list.
+    if (window.scoopKit.loadPlaces) {
+      window.scoopKit.loadPlaces({ fresh: true }).then((rows) => {
+        const line = core.placesLine(core.placeCounts(rows));
+        fill($('mePlaces'), h('div', { class: 'list-card' },
+          h('button', { class: 'list-row', onclick: () => window.scoopKit.openPlaces() },
+            h('span', {}, 'Places you\'ve explored'),
+            h('span', { class: 'row-val' }, line || 'None yet'),
+            h('span', { class: 'chev', 'aria-hidden': 'true' }, '›')),
+          window.scoopKit.openProfile ? h('button', { class: 'list-row', onclick: () => openProfile(uid(), S.openMe) },
+            h('span', {}, 'See your profile'),
+            h('span', { class: 'row-val' }, profile && profile.public_profile ? 'Public' : 'Friends only'),
+            h('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null));
+      }).catch(() => { /* offline: leave it out */ });
+    }
     try {
       const [badges, board] = await Promise.all([
         sb.from('badges').select('badge_key, earned_at').eq('user_id', uid()).then(check),
@@ -949,6 +942,8 @@
       h('span', { class: 'label' }, 'Account'),
       profileForm(f),
       h('button', { class: 'btn outline', type: 'submit' }, 'Save profile')),
+      publicProfileToggle(),
+      rankAlertsToggle(),
       isAdmin ? adminModeRow() : null,
       h('div', { class: 'list-card' },
         h('button', { class: 'list-row', onclick: () => sync() },
@@ -961,6 +956,30 @@
         onclick: async () => { await signOut(); S.closeSheet(); toast('Signed out · your map stays on this phone'); },
       }, 'Sign out')));
   });
+
+  /** Settings: whether explorers who aren't your friends can open your profile. */
+  function publicProfileToggle() {
+    return h('button', {
+      type: 'button', class: 'toggle-row', role: 'switch', 'aria-checked': String(!!profile.public_profile),
+      onclick: async (e) => {
+        const btn = e.currentTarget;
+        const on = !profile.public_profile;
+        btn.setAttribute('aria-checked', String(on));
+        btn.disabled = true;
+        try {
+          profile = check(await sb.from('profiles').update({ public_profile: on }).eq('id', uid()).select(PROFILE_COLS).single());
+          toast(on ? 'Explorers can now open your profile' : 'Only friends can open your profile now');
+        } catch (err) {
+          btn.setAttribute('aria-checked', String(!on));
+          fail(err);
+        } finally {
+          btn.disabled = false;
+        }
+      },
+    }, h('span', {}, 'Public profile',
+      h('small', {}, 'Explorers who aren’t your friends can open your profile from the ranks: your name, score, badges and countries. Never your map or districts.')),
+    h('span', { class: 'switch' }, h('span')));
+  }
 
   async function deleteAccount() {
     const choice = await confirmDialog({
@@ -1028,7 +1047,7 @@
 
   async function loadFeedPage(before) {
     const lim = 20;
-    const [walks, checkins, badges, finds] = await Promise.all([
+    const [walks, checkins, badges, finds, passes] = await Promise.all([
       sb.from('walks').select('id, user_id, started_at, km, new_cells, profiles!walks_user_id_fkey(username, display_name), kudos(user_id, emoji)')
         .lt('started_at', before).order('started_at', { ascending: false }).limit(lim),
       sb.from('checkins')
@@ -1038,18 +1057,22 @@
         .lt('earned_at', before).order('earned_at', { ascending: false }).limit(lim),
       // When your landmarks were found, never by whom (that would give away votes).
       sb.rpc('landmark_finds_feed', { before, lim }),
+      // Friends who passed you on the friends board.
+      sb.rpc('my_rank_passes', { before, lim }),
     ].map((q) => q.then(check)));
     const items = [
       ...walks.map((w) => ({ type: 'walk', at: w.started_at, ...w })),
       ...checkins.map((c) => ({ type: 'checkin', at: c.created_at, ...c })),
       ...badges.map((b) => ({ type: 'badge', at: b.earned_at, ...b })),
       ...finds.map((f) => ({ type: 'find', at: f.found_at, ...f, user_id: null, profiles: { display_name: 'Someone' } })),
+      ...passes.map((r) => ({ type: 'pass', at: r.created_at, ...r, user_id: r.by_user,
+        profiles: { username: r.username, display_name: r.display_name } })),
     ].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, lim);
     const [urls, reactions] = await Promise.all([
       photoUrls(items.filter((i) => i.photo_path).map((i) => i.photo_path)),
       loadReactions(items),
     ]);
-    return { items, urls, reactions, more: walks.length === lim || checkins.length === lim || badges.length === lim || finds.length === lim };
+    return { items, urls, reactions, more: walks.length === lim || checkins.length === lim || badges.length === lim || finds.length === lim || passes.length === lim };
   }
 
   /** Reactions on a page of check-ins and badges: "kind|key" → [{emoji, n, mine}]. */
@@ -1147,6 +1170,9 @@
       const b = core.BADGES[item.badge_key] || { icon: '🏅', label: item.badge_key };
       text = `earned ${b.icon} ${b.label}`;
       extra = [reacts()];
+    } else if (item.type === 'pass') {
+      text = 'passed you on your friends board 🏃';
+      extra = [h('button', { class: 'link', onclick: openFriendRanks }, 'See ranks')];
     } else if (item.type === 'find') {
       text = `found your landmark ${(core.LANDMARK_KINDS[item.kind] || { icon: '⚑' }).icon}`;
       extra = [h('span', { class: 'feed-note', dir: 'auto' }, `“${item.title}”`)];
@@ -1162,10 +1188,14 @@
         reacts(),
       ];
     }
+    const open = !mine && item.user_id ? () => openProfile(item.user_id, backToSocial) : null;
     return h('div', { class: 'feed-item' },
-      avatar(nameOf(who), mine ? 'me' : ''),
+      open ? h('button', { class: 'avatar-open', type: 'button', 'aria-label': `Open ${nameOf(who)}'s profile`, onclick: open },
+        avatar(nameOf(who))) : avatar(nameOf(who), mine ? 'me' : ''),
       h('div', { class: 'feed-main' },
-        h('span', { class: 'feed-text' }, h('b', {}, h('bdi', {}, name)), ' ', text),
+        h('span', { class: 'feed-text' },
+          h('b', {}, open ? h('button', { class: 'name-link', type: 'button', onclick: open }, h('bdi', {}, name)) : h('bdi', {}, name)),
+          ' ', text),
         h('span', { class: 'feed-meta' }, h('span', {}, core.timeAgo(Date.parse(item.at)))),
         extra));
   }
@@ -1341,6 +1371,107 @@
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkInvitesUsed(); });
 
+  // ---------- friends passing you ----------
+  // The server notes when a friend's points take them past you on the friends
+  // board (20261201000000_rank_passes.sql). After each sync (opening the app,
+  // every 2 minutes, after a walk) we look for new ones: a notification if the
+  // app is in the background, else a toast. They're in the feed either way.
+
+  const RANK_ALERTS_KEY = 'scoop.rankAlerts.v1';
+  const RANK_SEEN_KEY = 'scoop.rankSeen.v1';
+  const RANK_NOTIFY_ID = 4301;
+  let rankAlertsOn = loadJSON(RANK_ALERTS_KEY, true) !== false;
+  let rankCheckedAt = 0;
+  let rankChannel = false;
+
+  async function checkRankPasses() {
+    if (!profile || Date.now() - rankCheckedAt < 60000) return;
+    rankCheckedAt = Date.now();
+    try {
+      const rows = check(await sb.rpc('my_rank_passes', { before: new Date(Date.now() + 60000).toISOString(), lim: 10 }));
+      const seen = new Set(loadJSON(RANK_SEEN_KEY, []));
+      const fresh = rows.filter((r) => !r.seen && !seen.has(r.id));
+      if (!fresh.length) return;
+      saveJSON(RANK_SEEN_KEY, [...seen, ...fresh.map((r) => r.id)].slice(-100));
+      sb.rpc('mark_rank_passes_seen', { upto: Math.max(...fresh.map((r) => r.id)) }).then(() => {}, () => {});
+      if (!rankAlertsOn) return;
+      let rank = null;
+      let total = 0;
+      try {
+        const board = check(await sb.rpc('leaderboard', { period: 'now' }));
+        const me = board.find((r) => r.user_id === uid());
+        if (me) [rank, total] = [Number(me.rank), board.length];
+      } catch (err) {
+        // Just the names, then.
+      }
+      const names = [...new Map(fresh.map((r) => [r.by_user, nameOf(r)])).values()];
+      await showRankAlert(core.rankPassMessage(names, rank, total));
+    } catch (err) {
+      // Next sync.
+    }
+  }
+
+  async function showRankAlert({ title, body }) {
+    const LN = S.LocalNotifications;
+    if (document.hidden && LN) {
+      try {
+        const perm = await LN.checkPermissions();
+        if (perm.display === 'granted') {
+          if (!rankChannel) {
+            await LN.createChannel({ id: 'ranks', name: 'Friends passing you', importance: 3 }).catch(() => {});
+            rankChannel = true;
+          }
+          await LN.schedule({ notifications: [{ id: RANK_NOTIFY_ID, title, body, channelId: 'ranks', extra: { kind: 'rank' } }] });
+          return;
+        }
+      } catch (err) {
+        // Fall back to a toast for when they come back.
+      }
+    }
+    toast(`${title} · ${body}`, 5000);
+  }
+
+  /** Friends → Ranks, on the friends board right now. */
+  function openFriendRanks() {
+    tab = 'ranks';
+    saveJSON(TAB_KEY, tab);
+    Object.assign(rankPrefs, { scope: 'friends', period: 'now' });
+    saveJSON('scoop.ranks.v2', rankPrefs);
+    if (!profile) return;
+    renderSocial();
+    S.openSheet('socialSheet');
+  }
+
+  if (S.LocalNotifications) {
+    S.LocalNotifications.addListener('localNotificationActionPerformed', (e) => {
+      const x = (e && e.notification && e.notification.extra) || {};
+      if (x.kind === 'rank') openFriendRanks();
+    });
+  }
+
+  /** Settings: whether a friend passing you gets a notification (or a toast). */
+  function rankAlertsToggle() {
+    return h('button', {
+      type: 'button', class: 'toggle-row', role: 'switch', 'aria-checked': String(rankAlertsOn),
+      onclick: async (e) => {
+        rankAlertsOn = !rankAlertsOn;
+        e.currentTarget.setAttribute('aria-checked', String(rankAlertsOn));
+        saveJSON(RANK_ALERTS_KEY, rankAlertsOn);
+        const LN = S.LocalNotifications;
+        if (rankAlertsOn && LN && S.isNative) {
+          try {
+            const p = await LN.requestPermissions();
+            if (p.display !== 'granted') toast('Allow notifications for Scoop in Android settings to hear about it with the app closed', 4000);
+          } catch (err) {
+            // Toasts still work.
+          }
+        }
+      },
+    }, h('span', {}, 'Friends passing you',
+      h('small', {}, 'A notification when a friend’s walk takes them past you on the friends board. It arrives when Scoop next syncs.')),
+    h('span', { class: 'switch' }, h('span')));
+  }
+
   async function renderFriends(panel) {
     const [rows, bring, stats] = await Promise.all([
       loadFriends(), bringSomeoneIn(), sb.rpc('friend_stats').then(check),
@@ -1375,10 +1506,11 @@
       const showing = overlay && overlay.friend.id === p.id;
       return h('div', { class: 'person' },
         h('div', { class: 'person-main' },
-          avatar(nameOf(p)),
-          h('div', { class: 'person-who' },
-            h('span', { dir: 'auto' }, nameOf(p)),
-            h('small', {}, st ? [st.district_name, `${fmtPts(st.week)} pts this week`].filter(Boolean).join(' · ') : `@${p.username}`)),
+          h('button', { class: 'person-open', type: 'button', 'aria-label': `Open ${nameOf(p)}'s profile`, onclick: () => openProfile(p.id, backToSocial) },
+            avatar(nameOf(p)),
+            h('div', { class: 'person-who' },
+              h('span', { dir: 'auto' }, nameOf(p)),
+              h('small', {}, st ? [st.district_name, `${fmtPts(st.week)} pts this week`].filter(Boolean).join(' · ') : `@${p.username}`))),
           h('div', { class: 'person-end' },
             st ? h('span', { class: 'score' }, fmtPts(st.score)) : null,
             mod()
@@ -1627,7 +1759,13 @@
   const KIND_LABEL = { district: 'District', city: 'City', country: 'Country' };
 
   function rankRow(r, { me, friend, name, sub }) {
-    return h('div', { class: `rank-row${me ? ' me' : friend ? ' friend' : name ? '' : ' stranger'}` },
+    // Anyone with a name you can see (a friend, or a public profile) opens their profile.
+    const tap = !me && r.user_id;
+    return h(tap ? 'button' : 'div', {
+      class: `rank-row${me ? ' me' : friend ? ' friend' : name ? '' : ' stranger'}${tap ? ' tap' : ''}`,
+      type: tap ? 'button' : null,
+      onclick: tap ? () => openProfile(r.user_id, backToSocial) : null,
+    },
       h('span', { class: 'pos' }, String(r.rank)),
       h('span', { class: 'dot', 'aria-hidden': 'true' }),
       h('span', { class: 'who' }, h('span', { dir: 'auto' }, name || 'Explorer'), sub ? h('small', {}, sub) : null),
@@ -1689,7 +1827,8 @@
         i > 0 && r.rank > rows[i - 1].rank + 1 ? h('div', { class: 'rank-gap', 'aria-hidden': 'true' }, '…') : null,
         rankRow(r, { me: r.is_me, friend: r.is_friend, name: r.is_me ? myName : r.username ? nameOf(r) : null }),
       ])),
-      h('span', { class: 'fine' }, 'Points fade over 30 days, so ranks show who’s walking lately and anyone can climb. Non-friends always appear as “Explorer”.'));
+      h('span', { class: 'fine' }, 'Points fade over 30 days, so ranks show who’s walking lately and anyone can climb. ' +
+        'Explorers who aren’t your friends appear as “Explorer” unless they made their profile public; tap a name to open it.'));
   }
 
   /**
@@ -3162,7 +3301,7 @@
 
   // What circles.js builds on.
   window.scoopKit = {
-    sb, check, fail, h, fill, sheetHead, avatar, nameOf, initialOf, fmtKm, distance, shareText, cancelled, PUBLIC_URL,
+    sb, check, fail, h, fill, sheetHead, avatar, nameOf, initialOf, fmtKm, fmtPts, distance, shareText, shareFile, cancelled, PUBLIC_URL,
     uid, get profile() { return profile; }, get session() { return session; },
     openSignIn, hereCell, isHidden: (cell) => isHidden(cell), loadFriends, renewal,
     hood: () => hood, place: () => place, hoodName, districtOf, openFirsts, forgetFirsts: () => { firstsCache = null; }, loadFirsts,
@@ -3172,7 +3311,8 @@
     // ignored, so a stale file can't hide the layer. Settings owns the choice.
     setCommunity: () => {},
     pulse: () => pulse,
-    reactBar, yourLandmarkCard,
+    reactBar, yourLandmarkCard, backToSocial,
+    compareWith: (friend) => showFriendOverlay(friend),
     LANDMARK_MAX_ACCURACY,
   };
   document.dispatchEvent(new CustomEvent('scoop:kit', { detail: window.scoopKit }));

@@ -351,14 +351,41 @@ Opened from the Me button.
 5. **Badges**: label "BADGES · 4 OF 12" · 6-column grid of hexagon badges.
    Earned ones are ember red with white glyphs; unearned are grey. Long-press /
    hover shows the description (title attribute only).
-6. **Your areas** (signed in): list of district, city, country with "#12 of 340"
+6. **Places you've explored** (signed in): one row, "Places you've explored ·
+   3 countries · 7 cities · 19 districts ›", that opens the Places sheet (8.1a),
+   and **See your profile** › "Friends only" / "Public" (8.9).
+7. **Your areas** (signed in): list of district, city, country with "#12 of 340"
    and a green "top 3.5%".
-7. **Share my map as an image** (outline button).
-8. Footnote: "Trends are private: worked out on this phone from your walks."
+8. **Share my map as an image** (outline button).
+9. Footnote: "Trends are private: worked out on this phone from your walks."
 
 > Note: the score tile first shows the on-device hex score, then (signed in)
 > is replaced with the server score, which also counts check-ins and landmarks.
 > The number can jump when the sheet opens.
+
+### 8.1a Places you've explored
+
+Opened from the Places row on Me (signed in). Built from `my_places()`, so it's
+the same on every phone; the area of each hex is the one the server has.
+
+1. **Three tiles**: countries · cities · districts.
+2. **Share your stats** panel: **Places / Badges** segmented control, a preview of
+   the card, and _Share_.
+   - _Places_ card: the three counts, your countries, your top 5 cities ("and 4
+     more"), "Exploring since March 2026" and hexes walked. Never district names.
+   - _Badges_ card: all 12 badges, earned ones lit, "4 of 12 earned", and the
+     places line underneath.
+   - Both are 1080×1350 and drawn like the map card (cards.js).
+3. **Where you've been**: one card per country (biggest first, open), each city
+   inside it (tap to show its districts), each with "300 hexes · since Mar 2026".
+   Districts whose city isn't one of yours go under "Other places in Egypt";
+   anything with no country goes in a last "Not in a country yet" card.
+4. Footnotes: "7 hexes not placed yet: they're looked up as you sync." and "Only
+   you see this list. Friends, and explorers if your profile is public, see how
+   many places and which countries."
+
+Empty: "Walk somewhere and the places you explore show up here." Offline:
+"Couldn't load your places. Check your connection and try again."
 
 ### 8.2 Settings
 
@@ -388,7 +415,11 @@ Opened from the gear in Me. Title "Settings" with a close (✕) button.
 5. **Account**
    - Signed out: _Sign in_ outline button.
    - Signed in: ACCOUNT label · Username and Display name fields · _Save
-     profile_ · list card: **Sync now** › "Synced 14:02" / "Not synced yet" /
+     profile_ · toggle **Public profile** / "Explorers who aren't your friends can
+     open your profile from the ranks: your name, score, badges and countries.
+     Never your map or districts." (off by default) · toggle **Friends passing
+     you** / "A notification when a friend's walk takes them past you on the
+     friends board. It arrives when Scoop next syncs." (on) · list card: **Sync now** › "Synced 14:02" / "Not synced yet" /
      "Offline · will sync when back online" / "Sync failed: …" · **Delete
      account** (red) · _Sign out_ outline button.
    - Admins only, above the list card: toggle **Admin mode** / "Tap anywhere
@@ -420,7 +451,7 @@ A 3-segment progress bar under the title.
 | --- | --- | --- | --- |
 | 1 | Sign in | "We'll email you a sign-in code. No password to remember." · Email field · footnote on what's uploaded | Send code |
 | 2 | Check your email | "Enter the code we sent to **you@…**." · large centred code field (6–10 digits, letter-spaced) · _Resend code_ link | Sign in |
-| 3 | Pick a name | Username (3–20, a–z 0–9 _) · Display name (optional, 40) · "Friends see your display name. Everyone else only ever sees "Explorer"." · _Use a different email_ | Start exploring |
+| 3 | Pick a name | Username (3–20, a–z 0–9 _) · Display name (optional, 40) · "Friends see your display name. Everyone else sees "Explorer", unless you make your profile public in Settings." · _Use a different email_ | Start exploring |
 
 The CTA stays disabled until the field is valid. Success toasts: "Signed in as
 Name" or "Welcome, Name".
@@ -468,7 +499,8 @@ Ranks).
   points in X yet".
 - **Rank list**: position · dot (green you, blue friend, grey stranger) · name ·
   value. Your row is tinted green and labelled "Name (you)". Strangers show as
-  "Explorer" in muted text. Gaps in ranking show "…".
+  "Explorer" in muted text, unless their profile is public. Gaps in ranking show "…".
+  Tapping any row with a name (a friend, or a public profile) opens their profile (8.9).
 - Footnotes explain fading points and the point values.
 
 **Challenges**
@@ -594,6 +626,32 @@ The swatches use heat colours: ember for new, orange for warmed. Only the first
 new badge is shown if several were earned at once.
 
 ---
+
+### 8.9 Profile
+
+Opened by tapping a name: a rank row (friends, and explorers with a public
+profile), a friend in the Friends tab (avatar or name), a name or avatar in the
+feed, or _See your profile_ on Me. Built from `profile_of()`.
+
+1. **Header**: avatar · name · "@username · joined Mar 2026" · a chip: **You**
+   (blue), **Friend** (green) or **Explorer** (grey).
+2. **Tiles**: score · hexes · best streak; for you and friends a second row:
+   points this week · km walked · walks.
+3. **PLACES EXPLORED**: "2 countries · 3 cities · 11 districts", "Walks most in
+   Zamalek" (you and friends only), and a chip per country. Yours adds _See all
+   your places_ (8.1a).
+4. **BADGES · 3 OF 12**: the same grid as Me, with the month each was earned
+   under it.
+5. **Actions** (list card): for a friend _Compare maps_; for anyone else **Add
+   friend** › "Ask" (a friend request, as with an invite code; "Friend request
+   sent · Waiting for Sara" once asked, or **Accept Sara's friend request** if
+   they asked you) and _Report or block Sara_ (8.5's menu); for you "Only friends
+   can see this / Explorers can see this · Settings ›". At most 10 of your
+   requests can be waiting at once.
+6. _Back_ to wherever it was opened from.
+
+Private (or blocked, banned, held): "This profile is private" / "Only their
+friends can see it. Ask them for an invite to compare maps."
 
 ## 9. Overlays: onboarding, dialog, banners, toasts
 
@@ -785,13 +843,24 @@ the feed: 👟 ⬡ 🗺️ 🌍 🏅 🚶 🔥 🌋 🏠 🤝 ☕ 📷).
 | GPS route | On device only | ✗ | ✗ |
 | Walks (distance, new hexes) | ✓ | ✓ (feed) | ✗ |
 | Check-ins | ✓ | ✓ (feed, pins) | ✗ |
-| Name on leaderboards | ✓ | ✓ | "Explorer" |
+| Name on leaderboards | ✓ | ✓ | "Explorer" (your name if your profile is public) |
 | District you walk most | ✓ | ✓ | ✗ |
+| Places you've explored (the list) | ✓ | ✗ | ✗ |
+| Your profile (8.9) | ✓ | ✓ | Only if you made it public |
+| On it: score, hexes, best streak, badges with dates, how many countries / cities / districts, which countries | ✓ | ✓ | ✓ (public only) |
+| On it: this week's points, km, walks, district you walk most | ✓ | ✓ | ✗ |
 | Who left a landmark | ✓ | ✓ | "another explorer" |
 | A landmark's contents | ✓ | After finding it | After finding it |
 | That you found their landmark | — | ✓ (the author, if you're friends) | ✗ |
 | Your vote on a landmark | ✓ | ✗ | ✗ |
 | Anything inside a privacy zone | ✓ (on device) | ✗ | ✗ |
+
+**Friend requests** come from an invite code, or from _Add friend_ on a profile you can see (a public
+one). They wait in the other person's Friends tab until accepted or declined.
+
+**Profiles** are hidden both ways once either of you blocks the other, from everyone once an account
+is banned, and from non-friends while someone has 3 open reports. A public profile can be reported by
+anyone who can see it.
 
 **Circles** (members aren't friends unless they are anyway): members see your first name, whether you're
 coming to its walks, your check-in at its meeting point, whether you walked at all that week (never when
@@ -1000,6 +1069,17 @@ check-in).
 | Walk in progress (foreground service) | Scoop is recording your walk | Tap to return to the map | — |
 | Walk reminders | Out for a walk? | Tap to start recording, so the hexes you pass count. | Start walk |
 | Landmarks | 🌅 _Landmark title_ (or "N landmarks here") | A landmark here, left by Name. Tap to check it for +2 pts. | Check it |
+| Friends passing you | Sara passed you (or "Sara and Omar passed you") | You're #3 of 6 friends now. A walk wins it back. | Opens Friends → Ranks, friends board, Now |
+
+**Friends passing you** (Settings → Account toggle, on by default; turning it on
+asks for notification permission). The server notes a pass when a friend scores
+(uploads hexes, leaves or finds a landmark, checks in) and ends up ahead of you
+on the friends board; at most one per friend every 12 hours. The phone looks
+after each sync: a notification while Scoop is in the background, a toast while
+it's open, and a feed item ("Sara passed you on your friends board 🏃 · See ranks")
+either way. There's no push service, so a phone that isn't open or recording a
+walk finds out the next time Scoop opens. Passes that only happen because your
+points faded aren't noted.
 
 The small notification icon is currently the colour launcher icon, which many
 phones show as a grey square (listed in the production plan).
@@ -1091,7 +1171,7 @@ design work.
 3. **Points are invisible during a walk.** The recording card shows new hexes and
    km, not points; points appear only on the summary.
 4. **Badges have no detail view.** Descriptions are in tooltips only, and there's
-   no progress ("62 of 100 hexes").
+   no progress ("62 of 100 hexes"). Profiles (8.9) at least show when each was earned.
 5. **Privacy zones are placed blind**: "at map centre", no drag, no preview
    before adding. Zones are only drawn after _Show on map_.
 6. **No moderation UI.** Landmarks can be voted down but not reported, and
@@ -1101,7 +1181,8 @@ design work.
    landmark appear in the feed. Still missing: kudos on circle walks in the feed.
 8. **Community map toggle** isn't remembered and is buried in Settings → Map.
 9. **The share card** is always light-themed, square-ish (1080×1350) and uses
-   whatever part of the map is on screen, with no preview or framing step.
+   whatever part of the map is on screen, with no preview or framing step. (The
+   places and badges cards on the Places sheet do have a preview.)
 10. **Walk summary** shows only the first new badge if several were earned.
 11. ~~**Leaving a challenge** doesn't confirm~~ Friend challenges are gone from
     the app (their data is kept); open district challenges join and leave with
@@ -1301,6 +1382,7 @@ Live function bodies were checked against the repo and match (live stores them w
 
 10. **Kudos on circle walks in the feed**: circle walks show only in the walk summary today.
 11. **"Up N places since you joined"** (the design's Ranks line) needs a rank history; not built.
+    (Friends passing you are noted, §16, but only on the friends board and only for 30 days.)
 12. **Street names** in banners ("Shagaret El Dor St is cooling"): the app has no street data, so it says
     "N of your hexes near you are cooling" instead.
 13. **The "3×" retention stat** from the design is left out until there's cohort data to back it.

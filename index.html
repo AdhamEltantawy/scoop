@@ -183,6 +183,7 @@
       <span class="label" id="badgeLabel">Badges</span>
       <div class="badge-grid" id="badgeGrid"></div>
     </div>
+    <div id="mePlaces"></div>
     <div id="meAreas"></div>
     <button class="btn outline" id="btnShareCard">Share my map as an image</button>
     <span class="fine">Trends are private: worked out on this phone from your walks.</span>
@@ -274,6 +275,18 @@
     <div id="circleBody"></div>
   </section>
 
+  <!-- Places you've explored, and stats cards to share -->
+  <section class="sheet" id="placesSheet" aria-label="Places you've explored" hidden>
+    <div class="grab"></div>
+    <div id="placesBody"></div>
+  </section>
+
+  <!-- Someone's profile (yours, a friend's, or a public one) -->
+  <section class="sheet" id="profileSheet" aria-label="Profile" hidden>
+    <div class="grab"></div>
+    <div id="profileBody"></div>
+  </section>
+
   <!-- Report or block -->
   <section class="sheet" id="modSheet" aria-label="Report or block" hidden>
     <div class="grab"></div>
@@ -311,11 +324,14 @@
   <script src="vendor/supabase.js"></script>
   <script src="social-core.js"></script>
   <script src="celebrate.js"></script>
+  <script src="cards.js"></script>
   <script src="app.js"></script>
   <script src="districts.js" onerror="this.remove()"></script>
   <script src="areas.js"></script>
   <script src="social.js"></script>
   <script src="moderation.js"></script>
+  <script src="places.js"></script>
+  <script src="profile.js"></script>
   <script src="circles.js"></script>
   <script src="home.js"></script>
   <script src="update.js"></script>

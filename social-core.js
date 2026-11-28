@@ -680,6 +680,86 @@
     return m ? m[1].toUpperCase() : null;
   }
 
+
+
+  /**
+   * The alert when friends pass you on the friends board: `names` who passed
+   * you (newest first), and your rank among `total` (you and your friends) now.
+   */
+  function rankPassMessage(names, rank, total) {
+    const list = (names || []).filter(Boolean);
+    const who = list.length > 3 ? `${list.slice(0, 2).join(', ')} and ${list.length - 2} others` : nameList(list);
+    return {
+      title: `${who || 'A friend'} passed you`,
+      body: rank && total > 1 ? `You're #${rank} of ${total} friends now. A walk wins it back.` : 'A walk wins your place back.',
+    };
+  }
+
+  // ---------- places you've explored ----------
+
+  const placeRows = (rows) => (rows || []).filter((r) => r && r.id && r.kind !== 'none');
+
+  /** How many countries, cities and districts my_places() rows cover. */
+  function placeCounts(rows) {
+    const out = { countries: 0, cities: 0, districts: 0 };
+    for (const r of placeRows(rows)) {
+      if (r.kind === 'country') out.countries++;
+      else if (r.kind === 'city') out.cities++;
+      else if (r.kind === 'district') out.districts++;
+    }
+    return out;
+  }
+
+  /** "3 countries · 7 cities · 19 districts" (zeros left out; '' for none). */
+  function placesLine(counts) {
+    const c = counts || {};
+    return [[c.countries, 'country', 'countries'], [c.cities, 'city', 'cities'], [c.districts, 'district', 'districts']]
+      .filter(([n]) => n > 0)
+      .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
+      .join(' · ');
+  }
+
+  /**
+   * my_places() rows as a tree: countries → cities → districts, biggest first.
+   * A district whose city isn't one of yours (or isn't known) goes in its
+   * country's `other`; one with no country either, and cities with no
+   * country, go in a country-less group with id null. `unplaced`: hexes with
+   * no tags at all.
+   */
+  function placesTree(rows) {
+    const node = (r) => ({ id: r.id, name: r.name || null, hexes: Number(r.hexes) || 0,
+      first: r.first_visited || null, last: r.last_visited || null });
+    const byHexes = (a, b) => b.hexes - a.hexes || String(a.id).localeCompare(String(b.id));
+    const countries = new Map();
+    const cities = new Map();
+    const loose = { id: null, name: null, hexes: 0, first: null, last: null, cities: [], other: [] };
+    const countryOf = (id) => (id && countries.get(id)) || loose;
+    const unplaced = (rows || []).filter((r) => r && r.kind === 'none').reduce((n, r) => n + (Number(r.hexes) || 0), 0);
+    const list = placeRows(rows);
+    for (const r of list) if (r.kind === 'country') countries.set(r.id, Object.assign(node(r), { cities: [], other: [] }));
+    for (const r of list) {
+      if (r.kind !== 'city') continue;
+      const c = Object.assign(node(r), { districts: [] });
+      cities.set(r.id, c);
+      countryOf(r.country).cities.push(c);
+    }
+    for (const r of list) {
+      if (r.kind !== 'district') continue;
+      const city = r.city && cities.get(r.city);
+      if (city) city.districts.push(node(r));
+      else countryOf(r.country).other.push(node(r));
+    }
+    const tidy = (c) => {
+      c.cities.sort(byHexes);
+      c.other.sort(byHexes);
+      for (const ci of c.cities) ci.districts.sort(byHexes);
+      return c;
+    };
+    const out = [...countries.values()].sort(byHexes).map(tidy);
+    if (loose.cities.length || loose.other.length) out.push(tidy(loose));
+    return { countries: out, unplaced };
+  }
+
   return {
     CHECKIN_KINDS, LANDMARK_KINDS, LANDMARK_POINTS, LANDMARK_QUIET_MS, BADGES, KUDOS, DAY_MS, HALF_LIFE_DAYS, CORE_SCALE,
     checkinPoints, regularBonus, heat, hexValue, hexScore, visitGain, inRing, inCore,
@@ -689,5 +769,6 @@
     FIRSTS, FIRST_GLYPHS, newFirsts, walkHeadline, NEAR_METERS, WARMTH_GOAL, firstsDone, nextFirst, pickWelcome, walkDistance,
     WEEKDAYS, CHECK_IN_BEFORE_MS, CHECK_IN_AFTER_MS, circleSchedule, nameList, whoIsIn, walkWhen, checkInOpen, togetherHexes,
     parseCircleInvite, releaseNumber, updateAvailable, boxCells, gpxImportProblem, GPX_MAX_AGE_MS,
+    placeCounts, placesLine, placesTree, rankPassMessage,
   };
 });
