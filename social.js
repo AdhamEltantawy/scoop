@@ -93,6 +93,11 @@
   // Set once signed in (only possible when sb is configured).
   let session = null;
   let profile = null;
+  // Admins can place landmarks anywhere (Admin mode in Settings); the server decides who is one.
+  let isAdmin = false;
+  const ADMIN_KEY = 'scoop.admin.v1';
+  // Admin mode: tapping the map places a landmark there. Remembered on this device.
+  let adminMode = loadJSON(ADMIN_KEY, false) === true;
   const uid = () => (session ? session.user.id : null);
 
   // ---------- small helpers ----------
@@ -639,6 +644,7 @@
     session = next;
     if (!changed && profile) return;
     profile = null;
+    isAdmin = false;
     homes = [];
     firstsCache = null;
     clearFriendOverlay();
@@ -649,7 +655,15 @@
       } catch (err) {
         fail(err);
       }
+      if (profile) {
+        try {
+          isAdmin = check(await sb.rpc('am_i_admin')) === true;
+        } catch (err) {
+          // Offline or an older database: no Admin mode.
+        }
+      }
     }
+    if (!isAdmin) setAdminMode(false);
     updateIdentity();
     if (profile) onProfileReady();
     else reloadLandmarks(); // signed out: clear them
@@ -935,6 +949,7 @@
       h('span', { class: 'label' }, 'Account'),
       profileForm(f),
       h('button', { class: 'btn outline', type: 'submit' }, 'Save profile')),
+      isAdmin ? adminModeRow() : null,
       h('div', { class: 'list-card' },
         h('button', { class: 'list-row', onclick: () => sync() },
           h('span', {}, 'Sync now'), h('span', { class: 'row-val', id: 'syncStatus' }, syncStatus), h('span', { class: 'chev' }, '›')),
@@ -1589,7 +1604,7 @@
   }
 
   map.on('click', (e) => {
-    if (!communityOn) return;
+    if (!communityOn || (isAdmin && adminMode)) return;
     const r = communityCells.get(h3.latLngToCell(e.latlng.lat, e.latlng.lng, S.BASE_RES));
     if (!r) return;
     L.popup().setLatLng(e.latlng).setContent(h('div', {},
@@ -2466,6 +2481,58 @@
     }
   }
 
+  // ---------- admin mode: place a landmark anywhere ----------
+  //
+  // Admins (public.admins, added from the SQL editor) can switch on Admin mode
+  // in Settings. Then tapping the map opens Leave a landmark for the tapped
+  // hex, without standing in it, and the landmark limits don't apply.
+
+  let adminOutline = null;
+
+  function setAdminMode(on) {
+    adminMode = !!on;
+    saveJSON(ADMIN_KEY, adminMode);
+    if (!adminMode) clearAdminOutline();
+  }
+
+  function clearAdminOutline() {
+    if (adminOutline) adminOutline.remove();
+    adminOutline = null;
+  }
+
+  function adminModeRow() {
+    return h('button', {
+      type: 'button', class: 'toggle-row', role: 'switch', 'aria-checked': String(adminMode),
+      onclick: (e) => {
+        setAdminMode(!adminMode);
+        e.currentTarget.setAttribute('aria-checked', String(adminMode));
+        if (adminMode) {
+          S.closeSheet();
+          toast('Admin mode · tap the map to place a landmark', 4000);
+        }
+      },
+    }, h('span', {}, 'Admin mode', h('small', {}, 'Tap anywhere on the map to leave a landmark there')),
+    h('span', { class: 'switch' }, h('span')));
+  }
+
+  map.on('click', (e) => {
+    if (!isAdmin || !adminMode || !profile) return;
+    const cell = h3.latLngToCell(e.latlng.lat, e.latlng.lng, S.BASE_RES);
+    clearAdminOutline();
+    adminOutline = L.polygon(h3.cellToBoundary(cell), {
+      color: S.COLORS.friend, weight: 3, opacity: 1, fill: false, interactive: false,
+    }).addTo(map);
+    landmarkKind = null;
+    landmarkWelcome = true;
+    renderLeaveLandmark({ cell });
+    S.openSheet('landmarkSheet');
+  });
+
+  // The outline goes when the sheet does.
+  new MutationObserver(() => {
+    if ($('landmarkSheet').hidden) clearAdminOutline();
+  }).observe($('landmarkSheet'), { attributes: true, attributeFilter: ['hidden'] });
+
   // ---------- leave a landmark ----------
 
   let landmarkKind = null;
@@ -2478,18 +2545,21 @@
     S.openSheet('landmarkSheet');
   });
 
-  async function renderLeaveLandmark() {
+  /** opts.cell: an admin placing a landmark on a hex they tapped, instead of the one they're in. */
+  async function renderLeaveLandmark(opts = {}) {
     const body = 'landmarkBody';
-    const cell = hereCell();
+    const placed = !!(opts.cell && isAdmin);
+    const again = () => renderLeaveLandmark(opts);
+    const cell = placed ? opts.cell : hereCell();
     if (!cell) {
       return blocked('⌖', 'Finding you…', 'Landmarks go on the hex you are standing in, so we need your location. Outdoors it usually takes a few seconds.',
         'Locate me', () => { S.closeSheet(); S.locate(); }, body);
     }
     // Any hex you're standing in, walked or not: but be sure it's this one.
     const pos = S.position();
-    if (pos.accuracy > LANDMARK_MAX_ACCURACY || Date.now() - pos.time > LANDMARK_FIX_MAX_AGE_MS) {
+    if (!placed && (pos.accuracy > LANDMARK_MAX_ACCURACY || Date.now() - pos.time > LANDMARK_FIX_MAX_AGE_MS)) {
       return blocked('⌖', 'Pinpointing you…', `Landmarks go on the hex you're standing in, so we need a precise location (within ${LANDMARK_MAX_ACCURACY} m; now ${Math.round(pos.accuracy)} m). Outdoors, away from tall buildings, it usually takes a few seconds.`,
-        'Try again', () => renderLeaveLandmark(), body);
+        'Try again', again, body);
     }
     if (isHidden(cell)) {
       return blocked('◌', "You're in a privacy zone", 'Nothing inside your privacy zones is shared, so landmarks are off here.', 'Manage zones', () => {
@@ -2508,8 +2578,9 @@
       // Offline: the server still checks everything on submit.
     }
     const mineHere = mine.filter((l) => l.cell === cell).length;
-    const full = mine.length >= LANDMARK_LIMIT;
-    const fullHere = mineHere >= LANDMARK_PER_HEX_LIMIT;
+    // Admins aren't held to the limits (nor is the server holding them).
+    const full = !isAdmin && mine.length >= LANDMARK_LIMIT;
+    const fullHere = !isAdmin && mineHere >= LANDMARK_PER_HEX_LIMIT;
     // Everything already on this hex (yours and others'), so you don't leave the same thing twice.
     const mineById = new Map(mine.map((l) => [l.id, l]));
     const here = (landmarksByCell.get(cell) || []).map((l) => mineById.get(l.id) || l);
@@ -2573,7 +2644,7 @@
               landmarkKind = null;
               landmarkWelcome = true;
               reloadLandmarks();
-              renderLeaveLandmark();
+              again();
             } catch (err) {
               fail(err);
               submit.disabled = !valid();
@@ -2587,13 +2658,14 @@
         h('div', { class: 'sheet-head' },
           h('span', { class: 'sheet-title' }, 'Leave a landmark'),
           h('button', { class: 'icon-btn sm', 'data-close': true, 'aria-label': 'Close' }, '✕')),
-        h('span', { class: 'me-sub' }, [district, 'on this hex · explorers who pass through get told'].filter(Boolean).join(' · ')),
+        h('span', { class: 'me-sub' }, [placed ? 'Admin' : null, district,
+          placed ? 'on the hex you tapped' : 'on this hex', 'explorers who pass through get told'].filter(Boolean).join(' · ')),
         h('span', { class: 'fine' }, `+${core.LANDMARK_POINTS.left} pts now, +${core.LANDMARK_POINTS.wasFound} each time someone finds it, +${core.LANDMARK_POINTS.upvoted} for each 👍.`)),
       onThisHex,
       form,
-      await notificationRow(),
+      await notificationRow(again),
       mine.length ? h('div', { class: 'stack tight' },
-        h('span', { class: 'label' }, `Your landmarks · ${mine.length}/${LANDMARK_LIMIT}`),
+        h('span', { class: 'label' }, `Your landmarks · ${mine.length}${isAdmin ? '' : `/${LANDMARK_LIMIT}`}`),
         h('div', { class: 'list-card' }, mine.map((l) => h('button', { class: 'list-row', onclick: () => renderLandmark(l) },
           h('span', { dir: 'auto' }, `${kindOf(l).icon} ${l.title}`),
           h('span', { class: l.finds && !l.buried && !l.held ? 'row-val accent' : 'row-val' },
@@ -2603,7 +2675,7 @@
   }
 
   /** Android: landmark notifications need the notification permission. */
-  async function notificationRow() {
+  async function notificationRow(rerender = () => renderLeaveLandmark()) {
     if (!Notifier) return null;
     try {
       const s = await Notifier.getStatus();
@@ -2619,7 +2691,7 @@
             const s = await Notifier.allowNotifications();
             if (s.notificationsAllowed) {
               toast("You'll get a notification when you pass a landmark");
-              renderLeaveLandmark();
+              rerender();
             } else {
               toast('Allow notifications for Scoop in Android settings', 4000);
             }
