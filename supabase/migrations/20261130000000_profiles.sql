@@ -11,6 +11,9 @@
 -- a banned account; someone with enough open reports is held back from
 -- people who aren't their friends until a moderator looks.
 --
+-- From a profile you can see you can send a friend request (add_friend), as
+-- with an invite code; they accept or decline it in their Friends tab.
+--
 -- Safe to run again.
 
 alter table public.profiles add column if not exists public_profile boolean not null default false;
@@ -51,9 +54,11 @@ $$;
 
 -- Someone's profile, or no row if you can't see it (the same as for someone
 -- who doesn't exist). km, walks and home district are for friends only.
-create or replace function public.profile_of(target uuid)
+-- request: 'sent' or 'received' while a friend request between you is open.
+drop function if exists public.profile_of(uuid);
+create function public.profile_of(target uuid)
 returns table (user_id uuid, username text, display_name text, joined timestamptz,
-  is_me boolean, is_friend boolean, public_profile boolean,
+  is_me boolean, is_friend boolean, public_profile boolean, request text,
   score numeric, week numeric, hexes bigint, km numeric, walks bigint, best_streak int,
   district_name text, countries bigint, cities bigint, districts bigint,
   country_list jsonb, badges jsonb)
@@ -70,6 +75,9 @@ begin
   friend := not mine and are_friends(me, target);
   return query
     select p.id, p.username, p.display_name, p.created_at, mine, friend, p.public_profile,
+      (select case when f.requester = me then 'sent' else 'received' end from friendships f
+        where f.status = 'pending'
+          and ((f.requester = me and f.addressee = p.id) or (f.requester = p.id and f.addressee = me))),
       round(score_now(p.id, null), 2),
       round(score_gained(p.id, period_start('week'), null, null), 2),
       (select count(*) from user_cells c where c.user_id = p.id),
@@ -87,6 +95,83 @@ begin
     from profiles p
     cross join lateral place_counts(p.id) pc
     where p.id = target;
+end $$;
+
+-- ---------- friend requests ----------
+
+-- Asks `other` to be `me`'s friend: what send_friend_request did with the
+-- person an invite code named. If they already asked you, you're now
+-- friends; if you were friends and it lapsed (or is about to), this renews.
+-- Returns 'pending', 'accepted' or 'renewing'.
+create or replace function public.befriend(me uuid, other uuid)
+returns text language plpgsql security definer set search_path = public as $$
+declare
+  f friendships;
+  has_row boolean;
+begin
+  select * into f from friendships x
+    where (x.requester = me and x.addressee = other) or (x.requester = other and x.addressee = me);
+  has_row := found;
+  if has_row and f.status = 'accepted' and f.expires_at < now() - interval '30 days' then
+    -- Lapsed too long ago: start over.
+    delete from friendships x where x.requester = f.requester and x.addressee = f.addressee;
+    has_row := false;
+  end if;
+  if not has_row then
+    insert into friendships (requester, addressee) values (me, other);
+    return 'pending';
+  elsif f.status = 'pending' and f.requester = other then
+    update friendships x set status = 'accepted', expires_at = now() + interval '30 days'
+      where x.requester = other and x.addressee = me;
+    return 'accepted';
+  elsif f.status = 'pending' then
+    return 'pending';
+  elsif f.expires_at > now() + interval '7 days' then
+    return 'accepted';
+  end if;
+  return case when (select r.renewed from renew_friendship(other) r) then 'accepted' else 'renewing' end;
+end $$;
+
+-- As in 20261031000000, by way of befriend().
+create or replace function public.send_friend_request(code text)
+returns table (id uuid, username text, display_name text, status text)
+language plpgsql security definer set search_path = public as $$
+#variable_conflict use_column
+declare
+  me uuid := auth.uid();
+  other uuid;
+  st text;
+begin
+  if me is null then raise exception 'Not signed in'; end if;
+  select p.id into other from profiles p where p.invite_code = upper(trim(code));
+  if other is null then raise exception 'No one has that invite code' using errcode = 'P0001'; end if;
+  if other = me then raise exception 'That''s your own code' using errcode = 'P0001'; end if;
+  st := befriend(me, other);
+  return query select p.id, p.username, p.display_name, st from profiles p where p.id = other;
+end $$;
+
+-- Add someone whose profile you can see. At most 10 requests of yours can
+-- be waiting at once, so a public profile isn't a way to spam everyone.
+create or replace function public.add_friend(target uuid)
+returns table (id uuid, username text, display_name text, status text)
+language plpgsql security definer set search_path = public as $$
+#variable_conflict use_column
+declare
+  me uuid := auth.uid();
+  st text;
+begin
+  if me is null then raise exception 'Not signed in'; end if;
+  if target = me then raise exception 'That''s you' using errcode = 'P0001'; end if;
+  if not profile_visible(me, target) then
+    raise exception 'You can only add people whose profile you can see' using errcode = 'P0001';
+  end if;
+  if not exists (select 1 from friendships f
+      where (f.requester = me and f.addressee = target) or (f.requester = target and f.addressee = me))
+    and (select count(*) from friendships f where f.requester = me and f.status = 'pending') >= 10 then
+    raise exception 'You have 10 friend requests waiting. Wait for some answers first' using errcode = 'P0001';
+  end if;
+  st := befriend(me, target);
+  return query select p.id, p.username, p.display_name, st from profiles p where p.id = target;
 end $$;
 
 -- Area and Everyone boards: as in 20261104000000, plus the names of people
@@ -134,7 +219,10 @@ $$;
 -- ---------- privileges ----------
 
 revoke execute on function public.user_banned(uuid), public.profile_visible(uuid, uuid),
-  public.shown_by_name(uuid, uuid), public.place_counts(uuid), public.knows(uuid, uuid)
+  public.shown_by_name(uuid, uuid), public.place_counts(uuid), public.knows(uuid, uuid),
+  public.befriend(uuid, uuid)
   from public, anon, authenticated;
-revoke execute on function public.profile_of(uuid), public.area_leaderboard(text, text) from public, anon;
-grant execute on function public.profile_of(uuid), public.area_leaderboard(text, text) to authenticated;
+revoke execute on function public.profile_of(uuid), public.area_leaderboard(text, text),
+  public.send_friend_request(text), public.add_friend(uuid) from public, anon;
+grant execute on function public.profile_of(uuid), public.area_leaderboard(text, text),
+  public.send_friend_request(text), public.add_friend(uuid) to authenticated;

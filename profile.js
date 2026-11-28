@@ -112,12 +112,44 @@
     const who = { id: p.user_id, username: p.username, display_name: p.display_name };
     const mod = kit.mod;
     return h('div', { class: 'list-card' },
+      p.is_friend ? null : friendRow(p, reopen),
       p.is_friend && kit.compareWith ? h('button', {
         class: 'list-row', onclick: () => kit.compareWith(who).catch(fail),
       }, h('span', {}, 'Compare maps'), h('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
       mod ? h('button', {
         class: 'list-row', onclick: () => mod.person({ id: p.user_id, name: nameOf(p) }, { back: reopen, changed: back || S.closeSheet }),
       }, h('span', { dir: 'auto' }, `Report or block ${nameOf(p)}`), h('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null);
+  }
+
+  /** Add friend, or where a request between you stands. */
+  function friendRow(p, reopen) {
+    const name = nameOf(p);
+    if (p.request === 'sent') {
+      return h('div', { class: 'list-row' }, h('span', {}, 'Friend request sent'),
+        h('span', { class: 'row-val' }, `Waiting for ${name}`));
+    }
+    const accept = p.request === 'received';
+    return h('button', {
+      class: 'list-row',
+      onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        try {
+          if (accept) {
+            check(await sb.rpc('respond_friend_request', { other: p.user_id, accept: true }));
+            S.toast(`You and ${name} are friends now`);
+          } else {
+            const r = check(await sb.rpc('add_friend', { target: p.user_id }))[0];
+            S.toast(r && r.status === 'accepted' ? `You and ${name} are friends now` : `Friend request sent to ${name}`);
+          }
+          reopen();
+        } catch (err) {
+          e.currentTarget.disabled = false;
+          fail(err);
+        }
+      },
+    }, h('span', { dir: 'auto' }, accept ? `Accept ${name}'s friend request` : 'Add friend'),
+    h('span', { class: 'row-val accent' }, accept ? 'Accept' : 'Ask'),
+    h('span', { class: 'chev', 'aria-hidden': 'true' }, '›'));
   }
 
   kit.openProfile = openProfile;

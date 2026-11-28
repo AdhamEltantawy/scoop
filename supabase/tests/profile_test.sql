@@ -60,6 +60,7 @@ select test.ok(not exists (select 1 from public.area_leaderboard('r10') where us
     and exists (select 1 from public.area_leaderboard('r10') where user_id is null),
   'a private profile is an Explorer on area boards');
 select test.throws($$ select public.report_person(test.id('kim'), 'name') $$, 'nor can a stranger report a private profile');
+select test.throws($$ select * from public.add_friend(test.id('kim')) $$, 'nor add a private profile as a friend');
 
 -- ---------- public ----------
 select test.as_('kim');
@@ -88,6 +89,34 @@ drop table seen;
 select test.ok((select user_id = test.id('kim') from public.area_leaderboard('r10') where username = 'kim'),
   'a public profile has a name on area boards');
 select test.ok((select count(*) from public.area_leaderboard(null) where username = 'kim') = 1, 'and the Everyone board');
+
+-- ---------- adding a friend from a profile ----------
+select test.ok((select request is null from public.profile_of(test.id('kim'))), 'no request yet');
+select test.ok((select status = 'pending' and username = 'kim' from public.add_friend(test.id('kim'))),
+  'a stranger can ask to be friends with a public profile');
+select test.ok((select request = 'sent' and not is_friend from public.profile_of(test.id('kim'))), 'and sees the request is sent');
+select test.ok((select status = 'pending' from public.add_friend(test.id('kim'))), 'asking again changes nothing');
+reset role;
+select test.ok((select count(*) from public.friendships where requester = test.id('max') and addressee = test.id('kim')
+    and status = 'pending') = 1, 'one request');
+set role authenticated;
+select test.as_('kim');
+select test.throws($$ select * from public.add_friend(auth.uid()) $$, 'not yourself');
+select public.respond_friend_request(test.id('max'), false);
+select test.as_('max');
+select test.ok((select request is null and not is_friend from public.profile_of(test.id('kim'))), 'a declined request is gone');
+reset role;
+insert into public.friendships (requester, addressee)
+  select test.id('max'), p.id from public.profiles p
+  where p.id not in (test.id('max'), test.id('kim')) order by p.username limit 10;
+select test.ok((select count(*) from public.friendships where requester = test.id('max')) = 10, '(ten requests waiting)');
+set role authenticated;
+select test.as_('max');
+select test.throws($$ select * from public.add_friend(test.id('kim')) $$, 'at most 10 requests waiting at once');
+reset role;
+delete from public.friendships where requester = test.id('max');
+set role authenticated;
+select test.as_('max');
 
 -- ---------- blocks ----------
 select test.as_('ned');
