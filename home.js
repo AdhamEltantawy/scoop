@@ -4,8 +4,8 @@
  * district you're standing in (the average heat of its hexes against a 50%
  * weekly goal, your share, how many neighbours keep it warm, its landmarks
  * and the circles that welcome guests) and, if you're in one, your circle (km
- * together against its goal, its streak, the next walk). The district tab also
- * lays where people walk over the map, and marks your circle's meeting point.
+ * together against its goal, its streak, the next walk). Where people walk is
+ * on the map under both tabs; the panel marks your circle's meeting point.
  * Your own hexes, points and km² move to Me. Signed out or outside a district,
  * the card stays the stats it always was.
  */
@@ -101,19 +101,8 @@
     if (pts.length) S.map.fitBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 17 });
   }
 
-  /**
-   * The map follows the tab: the district tab shows everyone's warmth. Only
-   * while the panel is showing: signed out, or with no district, there's no
-   * tab, and asking for everyone's hexes then ended in "permission denied".
-   * Told only when it changes, since the map redraws every time it's told.
-   */
-  let communityApplied = null;
-  function syncCommunity() {
-    const want = !!(warmth && kit.profile) && face === 'place';
-    if (communityApplied === want) return;
-    communityApplied = want;
-    kit.setCommunity(want);
-  }
+  // Everyone's warmth is on the map whichever tab is open (and with no panel
+  // at all): social.js draws it, and Settings turns it off.
 
   // Your circle's meeting point, outlined in the circle colour. Only your own
   // circles: a circle that welcomes guests never shows where it meets.
@@ -132,14 +121,12 @@
   }
 
   function syncMap() {
-    syncCommunity();
     drawMeetingPoints();
   }
 
   function setFace(f) {
     face = f;
     try { localStorage.setItem(FACE_KEY, f); } catch (e) { /* fine */ }
-    // The map follows: the district tab shows everyone's warmth here.
     syncMap();
     render();
   }
@@ -254,7 +241,6 @@
   }
 
   document.addEventListener('scoop:profile', (e) => {
-    communityApplied = null; // signed in (again): the community layer can draw now
     if (!e.detail.profile) { warmth = null; render(); return; }
     setTimeout(() => loadWarmth(true), 1500); // after the district you're in is known
   });

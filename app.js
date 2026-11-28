@@ -425,7 +425,7 @@
 
     updateHereHex();
     updateCard();
-    emit('render', { display });
+    emit('render', { display, walking: walkDisplay });
   }
 
   /** New hexes on the walk so far (committed and pending). */
@@ -1449,14 +1449,26 @@
     for (const p of points) recordFix(L.latLng(p.lat, p.lng), 0, p.time, null);
     if (!walk.moving) commitPending();
     const result = { start: walk.start, end: points[points.length - 1].time, km: walk.km, newCells: walk.newCells.size };
-    // Re-importing the same file shouldn't count as walking there again.
-    result.points = countVisits(!walks.some((w) => w.start === result.start));
+    // Tracks already imported never get here (core.gpxImportProblem).
+    result.points = countVisits();
     walk = null;
     return result;
   }
 
   // GPX import (tracks from Strava, Komoot, Garmin, etc.). Points need
-  // timestamps so the walking-speed check can tell walks from drives.
+  // timestamps so the walking-speed check can tell walks from drives. Only
+  // walks from the last 7 days, and each only once: a track whose start is
+  // already one of your walks (here or restored from your account) is
+  // skipped, and so is a file imported before.
+  const GPX_SEEN_KEY = 'scoop.gpxImported.v1';
+  async function fileHash(text) {
+    try {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    } catch (e) {
+      return null; // no WebCrypto (plain http): the per-track check still holds
+    }
+  }
   $('btnImportGpx').addEventListener('click', () => {
     if (walk) toast('Stop your walk before importing');
     else $('fileGpx').click();
@@ -1468,12 +1480,20 @@
     let km = 0;
     let count = 0;
     const bounds = L.latLngBounds([]);
+    const seen = loadJSON(GPX_SEEN_KEY, []);
+    const seenFiles = new Set(Array.isArray(seen) ? seen : []);
+    const now = Date.now();
     for (const file of files) {
       try {
-        const doc = new DOMParser().parseFromString(await file.text(), 'application/xml');
+        const text = await file.text();
+        const hash = await fileHash(text);
+        if (hash && seenFiles.has(hash)) throw new Error('already imported');
+        const doc = new DOMParser().parseFromString(text, 'application/xml');
         if (doc.querySelector('parsererror')) throw new Error('invalid XML');
         const segments = [...doc.querySelectorAll('trkseg')];
         if (!segments.length) throw new Error('no recorded track in this file');
+        let problem = null;
+        let took = 0;
         for (const seg of segments) {
           const points = [];
           for (const pt of seg.querySelectorAll('trkpt')) {
@@ -1483,21 +1503,27 @@
             if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
             if (!Number.isFinite(time)) throw new Error("no timestamps, so walking can't be verified");
             points.push({ lat, lng, time });
-            bounds.extend([lat, lng]);
           }
           if (!points.length) continue;
+          problem = core.gpxImportProblem(points, walks, now);
+          if (problem) continue;
+          for (const p of points) bounds.extend([p.lat, p.lng]);
           const result = replayTrack(points);
+          took++;
           added += result.newCells;
           km += result.km;
-          if (result.km > 0 && !walks.some((w) => w.start === result.start)) {
+          if (result.km > 0) {
             walks.push(result);
             count++;
           }
         }
+        if (!took && problem) throw new Error(problem);
+        if (took && hash) seenFiles.add(hash);
       } catch (err) {
         toast(`Skipped ${file.name}: ${err.message}`, 4000);
       }
     }
+    if (seenFiles.size) saveJSON(GPX_SEEN_KEY, [...seenFiles].slice(-500));
     if (bounds.isValid()) {
       walks.sort((a, b) => a.start - b.start);
       saveNow();

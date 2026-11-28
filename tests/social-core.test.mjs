@@ -458,3 +458,15 @@ test('the community map asks about the blocks you are looking at', () => {
     assert.ok(Math.abs(clat - lat) < 0.02 && Math.abs(clng - lng) < 0.02, 'nowhere else');
   }
 });
+
+test('GPX imports: last 7 days only, each walk once', () => {
+  const now = Date.UTC(2026, 10, 28, 12);
+  const track = (start, mins = 30) => [{ time: start }, { time: start + mins * 60000 }];
+  assert.equal(core.gpxImportProblem(track(now - 2 * DAY), [], now), null);
+  assert.equal(core.gpxImportProblem(track(now - 7 * DAY + 60000), [], now), null);
+  assert.match(core.gpxImportProblem(track(now - 8 * DAY), [], now), /older than a week/);
+  assert.match(core.gpxImportProblem(track(now + 3600000), [], now), /future/);
+  assert.equal(core.gpxImportProblem(track(now - 5 * 60000, 10), [], now), null); // ends 5 min ahead: clock slack
+  assert.match(core.gpxImportProblem(track(now - DAY), [{ start: now - DAY }], now), /already imported/);
+  assert.match(core.gpxImportProblem([], [], now), /no points/);
+});

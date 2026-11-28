@@ -400,6 +400,9 @@
   let syncStatus = 'Not synced yet';
   let pullError = null;
   let lastPull = 0; // when this session last fetched your hexes from your account
+  // What this phone had when you signed in: walked signed out, it all goes up
+  // to your account on the first sync, and the toast says so.
+  let fromPhone = null;
 
   function saveSync() {
     saveJSON(SYNC_KEY, syncState);
@@ -418,7 +421,13 @@
     }
     syncing = true;
     try {
-      if (syncState.uid !== uid()) syncState = { uid: uid(), cells: {}, walks: [] };
+      if (syncState.uid !== uid()) {
+        syncState = { uid: uid(), cells: {}, walks: [] };
+        // Counted before the pull, so hexes coming down from the account aren't included.
+        let cells = 0;
+        for (const c of S.visited.keys()) if (!isHidden(c)) cells++;
+        fromPhone = cells || S.walks.length ? { cells, walks: S.walks.length } : null;
+      }
       if (Date.now() - lastPull >= PULL_EVERY_MS) {
         // A failed pull must never hold up uploads: try again next sync.
         try {
@@ -465,6 +474,11 @@
         (held ? ` · ${held.toLocaleString()} hex${held === 1 ? '' : 'es'} waiting for their area` : '') +
         (pullError ? ` · couldn't restore your map: ${pullError.message}` : '');
       pullError = null;
+      if (fromPhone) {
+        const what = [fromPhone.cells && plural(fromPhone.cells, 'hex'), fromPhone.walks && plural(fromPhone.walks, 'walk')].filter(Boolean).join(' and ');
+        toast(`Added ${what} from this phone to your account`, 5000);
+        fromPhone = null;
+      }
     } catch (err) {
       syncStatus = navigator.onLine ? `Sync failed: ${err.message}` : 'Offline · will sync when back online';
     } finally {
@@ -655,7 +669,11 @@
 
   function onProfileReady() {
     document.body.classList.add('signed-in');
-    scheduleSync(500);
+    // Right away: anything walked before signing in goes up to the account.
+    scheduleSync(0);
+    // The community layer can now mark your hexes and name your friends.
+    communityKey = '';
+    drawCommunity();
     acceptPendingInvite();
     loadCheckinMarkers();
     loadHomes();
@@ -813,7 +831,7 @@
     content,
     cta,
     step === 0 ? h('span', { class: 'fine' }, 'Only hex ids, visit counts, visit times and walk totals are uploaded — never your GPS tracks. ' +
-      'Hexes inside your privacy zones are never uploaded.') : null,
+      'Hexes inside your privacy zones are never uploaded. Hexes you walked before signing in are added to your account.') : null,
     step === 2 ? h('button', { class: 'btn ghost', type: 'button', onclick: () => signOut() }, 'Use a different email') : null));
     cta.disabled = !valid();
   }
@@ -881,15 +899,18 @@
   });
 
   document.addEventListener('scoop:settings-open', () => {
-    fill($('settingsMapExtra'), profile ? h('button', {
+    fill($('settingsMapExtra'), h('button', {
       class: 'toggle-row', role: 'switch', 'aria-checked': String(communityOn),
       onclick: (e) => {
         communityOn = !communityOn;
+        saveJSON(COMMUNITY_KEY, communityOn);
         e.currentTarget.setAttribute('aria-checked', String(communityOn));
+        communityKey = '';
         drawCommunity();
       },
-    }, h('span', {}, 'Community map', h('small', {}, 'How warm every hex is, whoever walked it. Tap one for how many explorers; friends’ names show.')),
-    h('span', { class: 'switch' }, h('span'))) : null);
+    }, h('span', {}, 'Community map', h('small', {}, 'How warm every hex is, whoever walked it. Tap one for how many explorers' +
+      (profile ? '; friends’ names show.' : '.'))),
+    h('span', { class: 'switch' }, h('span'))));
 
     if (!profile) {
       fill($('settingsAccount'), h('button', { class: 'btn outline', onclick: openSignIn }, session ? 'Finish signing in' : 'Sign in'));
@@ -1473,7 +1494,9 @@
 
   map.createPane('community').style.zIndex = '402';
   const communityLayer = L.layerGroup([], { pane: 'community' }).addTo(map);
-  let communityOn = false;
+  // Everyone's warmth, signed in or not, on whichever home tab. Settings can turn it off.
+  const COMMUNITY_KEY = 'scoop.community.v1';
+  let communityOn = loadJSON(COMMUNITY_KEY, true) !== false;
   let communityKey = '';
   /** @type {Map<string, {heat:number, explorers:number, mine:boolean, first_username:string|null}>} */
   let communityCells = new Map();
@@ -1487,8 +1510,8 @@
 
   function drawCommunity() {
     clearTimeout(communityTimer);
-    // Signed out (or the session lapsed), community_heat() answers "permission denied".
-    if (!communityOn || !profile) {
+    // Signed out, community_heat() still answers: heat and counts, no names.
+    if (!communityOn) {
       communityLayer.clearLayers();
       communityKey = '';
       return;
@@ -1515,7 +1538,7 @@
       }
       communityTooWide = false;
       const key = cells8.sort().join();
-      if (key === communityKey) return;
+      if (key === communityKey) { paintCommunity(); return; } // same area: only your own hexes may have changed
       communityKey = key;
       const seq = ++communitySeq;
       try {
@@ -1526,14 +1549,8 @@
           .flat().filter((r) => r.heat >= 0.03);
         if (seq !== communitySeq) return; // the map moved on while this was loading
         communityCells = new Map(rows.map((r) => [r.cell, r]));
-        communityLayer.clearLayers();
-        for (const r of rows) {
-          const band = S.COMMUNITY_BANDS.find((x) => r.heat >= x.min) || S.COMMUNITY_BANDS[S.COMMUNITY_BANDS.length - 1];
-          L.polygon(h3.cellToBoundary(r.cell), {
-            pane: 'community', stroke: false, interactive: false,
-            fillColor: band.color, fillOpacity: band.fill,
-          }).addTo(communityLayer);
-        }
+        communityPainted = null;
+        paintCommunity();
       } catch (err) {
         communityKey = '';
         communityLayer.clearLayers();
@@ -1543,6 +1560,29 @@
         fail(err);
       }
     }, 600);
+  }
+
+  /**
+   * Draw the fetched hexes, leaving out your own (and the walk in progress):
+   * the map already draws those, and violet under them would only wash them
+   * out. Redrawn only when one of the fetched hexes became yours.
+   */
+  let communityPainted = null; // which of communityCells were yours when last drawn
+  let walkingCells = new Set();
+  function paintCommunity() {
+    const yours = (c) => S.visited.has(c) || walkingCells.has(c);
+    const mineNow = [...communityCells.keys()].filter(yours).sort().join();
+    if (mineNow === communityPainted) return;
+    communityPainted = mineNow;
+    communityLayer.clearLayers();
+    for (const r of communityCells.values()) {
+      if (yours(r.cell)) continue;
+      const band = S.COMMUNITY_BANDS.find((x) => r.heat >= x.min) || S.COMMUNITY_BANDS[S.COMMUNITY_BANDS.length - 1];
+      L.polygon(h3.cellToBoundary(r.cell), {
+        pane: 'community', stroke: false, interactive: false,
+        fillColor: band.color, fillOpacity: band.fill,
+      }).addTo(communityLayer);
+    }
   }
 
   map.on('click', (e) => {
@@ -1557,6 +1597,7 @@
 
   document.addEventListener('scoop:render', (e) => {
     drawFriendOverlay(e.detail.display);
+    walkingCells = e.detail.walking || new Set();
     drawCommunity();
   });
 
@@ -3052,7 +3093,7 @@
     hood: () => hood, place: () => place, hoodName, districtOf, openFirsts, forgetFirsts: () => { firstsCache = null; }, loadFirsts,
     get homes() { return homes; },
     // Everyone's warmth layer (Settings, and the home panel's district tab).
-    setCommunity: (on) => { communityOn = !!on; communityKey = ''; drawCommunity(); },
+    setCommunity: (on) => { communityOn = !!on; saveJSON(COMMUNITY_KEY, communityOn); communityKey = ''; drawCommunity(); },
     pulse: () => pulse,
     reactBar, yourLandmarkCard,
     LANDMARK_MAX_ACCURACY,
