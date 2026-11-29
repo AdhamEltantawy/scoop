@@ -1,11 +1,12 @@
 /* Scoop streets: the walkable streets around you, for suggested loops (home.js).
  *
- * Streets come from OpenStreetMap through Overpass, in fixed ~1 km tiles
+ * Streets come from OpenStreetMap, in fixed ~1 km tiles
  * (routes-core.js: streetTiles), so a request names a rough area, never the
- * spot you're standing on. The tiles that are missing are fetched in one
- * request, then each is kept on the phone for two weeks and used even when
- * stale if Overpass can't be reached. Servers are tried in turn: the public
- * ones are free and often busy.
+ * spot you're standing on. Missing tiles come from Scoop's own street server
+ * (supabase/functions/streets), which keeps each area once for everyone; only
+ * if it can't be reached does the phone ask the public Overpass servers itself.
+ * Each tile is kept on the phone for two weeks and used even when stale if no
+ * server can be reached.
  *
  *   const near = await ScoopStreets.waysNear({ lat, lng }, 1000); // { key, ways } or null; ways go to loop-worker.js
  *   const g = await ScoopStreets.graphNear({ lat, lng }, 1000);   // or the graph, built here
@@ -24,6 +25,11 @@
   // two queries at once per phone, and district lookups (areas.js) may hold them.
   const FIRST = [...new Set([cfg.overpassUrl, MAIN, 'https://overpass.private.coffee/api/interpreter'].filter(Boolean))];
   const BACKUP = ['https://overpass.kumi.systems/api/interpreter'];
+  // Scoop's own street server (supabase/functions/streets): fast, and kept for everyone.
+  const SHARED = cfg.supabaseUrl && cfg.supabaseAnonKey ? `${cfg.supabaseUrl.replace(/\/+$/, '')}/functions/v1/streets` : null;
+  const SHARED_TIMEOUT_MS = 30000;  // it answers within ~20 s, with whatever it has
+  const SHARED_FOR_MS = 80000;      // keep asking while it fetches a new area
+  const SHARED_POLL_MS = 5000;
   const FRESH_MS = 14 * 86400000;
   const KEEP_TILES = 24;
   const TIMEOUT_MS = 25000;          // per request; Overpass is told 25 s too
@@ -133,8 +139,8 @@
     }
   }
 
-  /** All the streets in these tiles; null if no server answered. Each server's reply goes in api.tried. */
-  async function fetchTiles(keys) {
+  /** Straight from the public Overpass servers: Map tile -> compact ways, or null. */
+  async function fromOverpass(keys) {
     const body = 'data=' + encodeURIComponent(R.overpassQuery(keys));
     const started = Date.now();
     const left = () => BUDGET_MS - (Date.now() - started);
@@ -161,7 +167,52 @@
     }
     if (!elements && left() > 8000) elements = await attempt(BACKUP, Math.min(TIMEOUT_MS, left()));
     api.tried = [...tried].map(([h, why]) => `${h}: ${why}`);
-    return elements ? R.waysByTile(elements, keys) : null;
+    if (!elements) return null;
+    return new Map([...R.waysByTile(elements, keys)].map(([k, ways]) => [k, compact(ways)]));
+  }
+
+  /**
+   * From Scoop's own server, which keeps every area's streets once for everyone and
+   * fetches new areas from Overpass itself, retrying in the background. Asked again
+   * while tiles are still on their way. Map tile -> compact ways (what came), or null
+   * when the server couldn't be reached at all.
+   */
+  async function fromShared(keys) {
+    if (!SHARED) return null;
+    const started = Date.now();
+    const got = new Map();
+    let want = keys.slice();
+    let reached = false;
+    while (want.length && Date.now() - started < SHARED_FOR_MS) {
+      const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => ctl.abort(), SHARED_TIMEOUT_MS) : null;
+      try {
+        const res = await fetch(SHARED, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseAnonKey, Authorization: `Bearer ${cfg.supabaseAnonKey}` },
+          body: JSON.stringify({ tiles: want }),
+          signal: ctl ? ctl.signal : undefined,
+        });
+        if (!res.ok) throw new Error(`streets ${res.status}`);
+        const body = await res.json();
+        reached = true;
+        for (const [k, ways] of Object.entries(body.tiles || {})) if (Array.isArray(ways)) got.set(k, ways);
+        want = want.filter((k) => !got.has(k));
+      } catch (err) {
+        if (!reached) return null; // not there at all: the caller goes to Overpass itself
+      } finally {
+        clearTimeout(timer);
+      }
+      if (want.length) await sleep(SHARED_POLL_MS); // the server is still fetching them
+    }
+    return got;
+  }
+
+  /** The streets in these tiles: Map tile -> compact ways, for the tiles that could be had. */
+  async function fetchTiles(keys) {
+    const shared = await fromShared(keys);
+    if (shared) return shared;
+    return (await fromOverpass(keys)) || new Map();
   }
 
   // ---------- the streets around you ----------
@@ -197,12 +248,11 @@
         else if (!retry && now - failedAt < RETRY_AFTER_MS) api.problem = 'unreachable';
         else {
           const got = await fetchTiles(need);
-          if (got) {
-            const entries = [...got].map(([k, ways]) => [k, { at: Date.now(), ways: compact(ways) }]);
-            await writeTiles(entries);
-            for (const [k, v] of entries) have.set(k, v);
-            missing = 0;
-          } else {
+          const entries = [...got].map(([k, ways]) => [k, { at: Date.now(), ways }]);
+          if (entries.length) await writeTiles(entries);
+          for (const [k, v] of entries) have.set(k, v);
+          missing = need.filter((k) => !got.has(k)).length;
+          if (missing) {
             failedAt = Date.now();
             api.problem = 'unreachable';
           }
