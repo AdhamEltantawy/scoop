@@ -1437,7 +1437,11 @@ The home panel at the top of the map is replaced by **one card in a sheet at the
 | Otherwise | A suggested loop: 15 / 20 / 30 min, what it warms, how much it could add to your district, **Another route** | Start this loop · 21 min · 1.7 km |
 
 Every card but the suggested loop can be closed (circle and welcome back until tomorrow, the walk card for a day,
-fading for a week); the next match takes its place. The loop you start stays on the map as a guide while you walk.
+fading for a week); the next match takes its place.
+
+**Your own way or the loop.** The big button walks the suggested loop: it stays on the map as a guide while you walk,
+with a **Hide loop** button (bottom left) that takes it away and carries on. Every card with a loop also has
+**Walk my own way**, which starts a walk with no guide.
 
 Signed in and in a known district, the stats card at the top becomes two pills: **this week's matchup**
 (Zamalek 34 – 31 Dokki, or the district's % and goal when there's no rival) and **your walking days**
@@ -1461,6 +1465,23 @@ Signed in and in a known district, the stats card at the top becomes two pills: 
 - Trunk roads are included (Cairo's bridges are tagged that way) but cost more to walk; an island whose bridges
   are missing from the data still gets loops.
 
+**Speed.** Measured with the CPU slowed 5× (about a mid-range phone) and a street server that takes 4 s:
+
+| | Before | Now |
+|---|---|---|
+| First open in a new area | 6.9 s | 5.7 s (4 s of it the server) |
+| Opening again, same place | 2.3 s | 1.3 s |
+| Switching 15 / 20 / 30 min | a new plan, and a download for 30 | 0.35–0.5 s |
+
+- Loops are planned in `loop-worker.js` (a Web Worker), so the map never freezes; without a worker, on the main thread.
+- Planned loops are kept on the phone (`scoop.loopPlans.v1`) until you walk, move 150 m or a day passes, so opening
+  the app again shows them at once.
+- Once a loop shows, the streets for 30 minutes are fetched and the other lengths planned in the background, so
+  switching length is instant; one street graph then serves all three.
+- Streets are fetched for 0.42 of the loop's length plus 150 m (was 0.5): a 20-minute loop usually needs 4 tiles,
+  not 9. Overpass is asked for `out geom qt`, its quickest output order.
+- What's left on a first open is the street server itself. A shared cache in Supabase (each area fetched once,
+  for everyone) would remove it for everyone but the first person in an area.
+
 Not done: no analytics yet, so whether the cards lead to more walks isn't measured (log "opened while idle" and
-"started a walk, from which card"). "Same time again?" works only in the Android app. Loops are planned on the main
-thread (about 0.1–0.4 s for 15–30 minutes in a cloud container; a phone will be slower); a Web Worker would keep slow phones smooth.
+"started a walk, from which card"). "Same time again?" works only in the Android app.

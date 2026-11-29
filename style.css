@@ -961,6 +961,18 @@ body.smart-on:not(.walking) .leaflet-bottom.leaflet-left { bottom: calc(var(--ho
 
 .hs-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hs-actions .btn.sm { flex: 1; }
+.hs-actions.spread { justify-content: space-between; }
+.hs-actions.spread .hs-link:last-child { margin-left: 0; margin-right: -10px; }
+/* While walking a suggested loop: hide it and carry on your own way. */
+.guide-pill {
+  position: fixed; left: 14px; bottom: calc(110px + var(--safe-bottom)); z-index: 1000;
+  display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px 0 10px;
+  border: 0; border-radius: var(--r-chip); background: var(--chrome); color: var(--ink);
+  box-shadow: var(--shadow-button); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  font-size: 13px; font-weight: 700;
+}
+.guide-pill .hs-icon svg { width: 16px; height: 16px; }
+body.landmark-alert-on .guide-pill, body:not(.walking) .guide-pill { display: none; }
 .hs-link {
   align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 36px; margin-left: -10px; padding: 0 10px;
   border: 0; border-radius: var(--r-chip); background: transparent; color: var(--muted); font-size: 13.5px; font-weight: 700;

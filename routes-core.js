@@ -81,7 +81,7 @@
     const n = Math.max(...list.map((t) => t[0])) + TILE_DEG, e = Math.max(...list.map((t) => t[1])) + TILE_DEG;
     const box = [s, w, n, e].map((v) => v.toFixed(2)).join(',');
     const kinds = Object.keys(STREET_COST).join('|');
-    return `[out:json][timeout:25];way["highway"~"^(${kinds})$"]["foot"!~"^(no|private)$"]["access"!~"^(no|private)$"](${box});out geom;`;
+    return `[out:json][timeout:25];way["highway"~"^(${kinds})$"]["foot"!~"^(no|private)$"]["access"!~"^(no|private)$"](${box});out geom qt;`;
   }
 
   /**

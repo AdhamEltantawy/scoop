@@ -77,7 +77,7 @@ test('the Overpass query asks for walkable streets in one tile, bridges included
   assert.ok(q.includes('trunk'), "Cairo's bridges are trunk roads");
   assert.ok(q.includes('footway') && q.includes('residential'));
   assert.ok(q.includes('["foot"!~"^(no|private)$"]'));
-  assert.ok(q.endsWith('out geom;'));
+  assert.ok(q.endsWith('out geom qt;'), 'geometry included, quickest sort order');
 });
 
 test('the graph links every street segment and knows the hexes each one crosses', () => {
