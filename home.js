@@ -14,6 +14,7 @@
  *
  * The card can be pushed down (tap the handle, or swipe it down) to free the
  * map: only its top line stays. A different card comes back up in full.
+ * While it's down, Start walk is the plain walk: no loop to follow.
  *
  * Signed in and in a known district, two pills replace the stats card at the
  * top: this week's district matchup and your own walking days. Signed out, the
@@ -894,7 +895,8 @@
       sheet.classList.toggle('collapsed', collapsed);
       sheet.dataset.kind = kind;
     }
-    setCaption(on ? caption(kind) : null);
+    // Pushed down, the card steps aside: Start walk is the plain walk, no loop to follow.
+    setCaption(on && !collapsed ? caption(kind) : null);
     drawPlan(on ? kind : null, fading);
     drawMeetingPoints();
     // The first time a loop shows this session, bring it into view.
@@ -988,7 +990,7 @@
   document.addEventListener('scoop:walk-start', () => {
     const kind = $('homeSheet').dataset.kind;
     const l = document.body.classList.contains('smart-on') && kind ? loopOf(kind) : null;
-    guide = l && !freeWalk && (kind === 'loop' || kind === 'back' || kind === 'fading') ? l.points : null;
+    guide = l && !freeWalk && !collapsed && (kind === 'loop' || kind === 'back' || kind === 'fading') ? l.points : null;
     freeWalk = false;
     showGuidePill();
     warmthBefore = warmth ? { id: warmth.district.id, name: warmth.district.name, pct: warmth.pct } : null;
