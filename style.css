@@ -909,7 +909,15 @@ body.home-on[data-phase="idle"] .compare-bar { top: calc(var(--top) + 54px); }
   animation: rise .25s ease-out;
 }
 body.walking .home-sheet, body.picking-meet .home-sheet { display: none; }
-.hs-handle { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 10px auto 8px; }
+/* The handle: tap (or swipe the top of the card) to push the card down to its top line, and back up. */
+.hs-handle { display: grid; place-items: center; width: 72px; height: 23px; margin: 0 auto; padding: 0; border: 0; background: transparent; touch-action: none; cursor: grab; }
+.hs-grip { width: 40px; height: 5px; border-radius: 3px; background: var(--line); }
+.hs-top { touch-action: none; }
+.home-sheet { transition: transform .2s ease-out; }
+.home-sheet.collapsed .hs-card { padding-bottom: 6px; cursor: pointer; }
+.home-sheet.collapsed .hs-card > :not(.hs-top) { display: none; }
+.home-sheet.collapsed .hs-top > :not(.hs-eyebrow) { display: none; }
+.home-sheet.collapsed .hs-top::after { content: '⌃'; color: var(--muted); font-size: 18px; line-height: 1; }
 /* The bottom row sits over the sheet's foot: its round buttons lose the floating look there. */
 body.smart-on:not(.walking) .bottom-row .round { box-shadow: none; background: var(--surface-2); }
 body.smart-on:not(.walking) .bottom-row .avatar-btn { background: var(--surface); }
@@ -938,6 +946,7 @@ body.smart-on:not(.walking) .leaflet-bottom.leaflet-left { bottom: calc(var(--ho
 .hs-row { display: flex; align-items: center; gap: 8px; }
 .hs-row .hs-icon { color: var(--accent); }
 .hs-row.new .hs-icon { color: var(--you); }
+.hs-row.mark .hs-icon { color: var(--friend); }
 .hs-row .hs-icon svg { width: 18px; height: 18px; }
 
 .hs-seg { display: flex; gap: 4px; flex: none; }

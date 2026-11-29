@@ -3,10 +3,11 @@
  *
  * Messages in:
  *   { type: 'graph', key, ways }   compact ways from streets.js; replies { type: 'cells', key, cells }
- *   { type: 'plan', id, key, start, minutes, seed, tries, now, lastSeen, cooling, hidden }
+ *   { type: 'plan', id, key, start, minutes, seed, tries, now, lastSeen, cooling, hidden, landmarks }
  *                                  replies { type: 'loops', id, loops } or { type: 'loops', id, error }
  * `lastSeen` is [cell, time] pairs, `cooling` hexes to treat as cooling (fading ones),
- * `hidden` hexes in privacy zones (never counted or returned).
+ * `hidden` hexes in privacy zones (never counted or returned), `landmarks` hexes
+ * with a landmark on them (loops try to pass them).
  */
 /* global importScripts, ScoopRoutes, h3 */
 importScripts('vendor/h3-js.umd.js', 'routes-core.js');
@@ -38,7 +39,7 @@ self.onmessage = (e) => {
     const status = (c) => (cooling.has(c) ? 'cooling' : ScoopRoutes.cellStatus(seen.get(c), m.now));
     try {
       const loops = ScoopRoutes.suggestLoops(g, m.start, status, {
-        minutes: m.minutes, seed: m.seed, tries: m.tries, hidden: (c) => hidden.has(c),
+        minutes: m.minutes, seed: m.seed, tries: m.tries, hidden: (c) => hidden.has(c), landmarks: m.landmarks || [],
       });
       self.postMessage({ type: 'loops', id: m.id, loops });
     } catch (err) {
