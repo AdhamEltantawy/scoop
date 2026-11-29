@@ -7,7 +7,8 @@
  * stale if Overpass can't be reached. Servers are tried in turn: the public
  * ones are free and often busy.
  *
- *   const g = await ScoopStreets.graphNear({ lat, lng }, 1000);  // null if no streets could be had
+ *   const near = await ScoopStreets.waysNear({ lat, lng }, 1000); // { key, ways } or null; ways go to loop-worker.js
+ *   const g = await ScoopStreets.graphNear({ lat, lng }, 1000);   // or the graph, built here
  *   ScoopStreets.problem  // why the last try got nothing: 'offline' | 'unreachable' | null
  *   ScoopStreets.tried    // what each server said last time: ['overpass-api.de: busy', …]
  */
@@ -163,33 +164,34 @@
     return elements ? R.waysByTile(elements, keys) : null;
   }
 
-  // ---------- the graph ----------
+  // ---------- the streets around you ----------
 
   let failedAt = 0;
-  let built = null; // { key, graph }
+  let kept = null; // { key, ways } with nothing missing
   let pending = null; // { key, promise }
-  const api = { graphNear, problem: null, tried: [] };
+  const api = { waysNear, graphNear, graphOf, hasFresh, problem: null, tried: [] };
 
   /**
-   * The street graph covering `radius` metres around `p`, or null when no streets
-   * could be had. `retry` skips the wait after a failed try.
+   * The streets (compact ways) covering `radius` metres around `p`: { key, ways }, or
+   * null when none could be had. `key` names the set of tiles. `retry` skips the wait
+   * after a failed try; `download: false` only uses what's on the phone.
    */
-  async function graphNear(p, radius = 1000, { retry = false } = {}) {
+  async function waysNear(p, radius = 1000, { retry = false, download = true } = {}) {
     const keys = R.streetTiles(p, radius);
     const key = keys.join(' ');
-    if (built && built.key === key) return built.graph;
-    if (pending && pending.key === key) return pending.promise;
+    if (kept && kept.key === key) return kept;
+    if (pending && pending.key === key && download) return pending.promise;
     const promise = (async () => {
-      const kept = new Map();
+      const have = new Map();
       for (const k of keys) {
         const t = await readTile(k);
-        if (t) kept.set(k, t);
+        if (t) have.set(k, t);
       }
       const now = Date.now();
-      const need = keys.filter((k) => !kept.has(k) || now - kept.get(k).at >= FRESH_MS);
+      const need = keys.filter((k) => !have.has(k) || now - have.get(k).at >= FRESH_MS);
       let missing = need.length;
       api.problem = null;
-      if (need.length) {
+      if (need.length && download) {
         const online = typeof navigator === 'undefined' || navigator.onLine !== false;
         if (!online) api.problem = 'offline';
         else if (!retry && now - failedAt < RETRY_AFTER_MS) api.problem = 'unreachable';
@@ -198,7 +200,7 @@
           if (got) {
             const entries = [...got].map(([k, ways]) => [k, { at: Date.now(), ways: compact(ways) }]);
             await writeTiles(entries);
-            for (const [k, v] of entries) kept.set(k, v);
+            for (const [k, v] of entries) have.set(k, v);
             missing = 0;
           } else {
             failedAt = Date.now();
@@ -206,15 +208,33 @@
           }
         }
       }
-      const ways = [...kept.values()].flatMap((t) => t.ways);
-      if (!ways.length) return null;
-      const graph = R.buildGraph(expand(ways), window.h3);
+      const ways = [...have.values()].flatMap((t) => t.ways);
+      if (!ways.length || (!download && missing)) return null;
+      const out = { key, ways };
       // Stale or missing tiles are tried again next time; what we have still makes loops.
-      if (!missing) built = { key, graph };
-      return graph;
+      if (!missing) kept = out;
+      return out;
     })().finally(() => { if (pending && pending.key === key) pending = null; });
-    pending = { key, promise };
+    if (download) pending = { key, promise };
     return promise;
+  }
+
+  /** True when every tile around `p` is on the phone and fresh: no download needed. */
+  async function hasFresh(p, radius) {
+    return !!(await waysNear(p, radius, { download: false }));
+  }
+
+  /** The street graph for what waysNear() gave, built here (when there's no worker). */
+  let built = null;
+  function graphOf(near) {
+    if (built && built.key === near.key && built.ways === near.ways) return built.graph;
+    const graph = R.buildGraph(expand(near.ways), window.h3);
+    built = { key: near.key, ways: near.ways, graph };
+    return graph;
+  }
+  async function graphNear(p, radius = 1000, opts = {}) {
+    const near = await waysNear(p, radius, opts);
+    return near ? graphOf(near) : null;
   }
 
   window.ScoopStreets = api;

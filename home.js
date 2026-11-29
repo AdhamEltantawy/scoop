@@ -32,6 +32,7 @@
     aim: 'scoop.weekAim.v1',
     dismissed: 'scoop.homeDismissed.v1',
     remind: 'scoop.walkRemind.v1',
+    plans: 'scoop.loopPlans.v1',
   };
   const MINUTES = [15, 20, 30];
   const AIMS = [2, 3, 4, 5, 7];
@@ -62,6 +63,7 @@
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     redo: '<path d="M20 11a8 8 0 00-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0014.3 4.9L20 16M20 20v-4h-4"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    free: '<path d="M13 4a1.6 1.6 0 110 .01M10 21l2-6 3 3v3M9.5 11l2.5-3 2.5 2.5L17 11M12 8l-1.5 7"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   };
   function icon(name) {
@@ -94,6 +96,8 @@
   let warmthBefore = null;
   /** The loop you set off on: drawn as a guide while you walk. */
   let guide = null;
+  /** Set by "Walk my own way" just before the walk starts. */
+  let freeWalk = false;
   const fitted = new Set();
 
   const circles = () => (window.scoopCircles ? window.scoopCircles.circles : []);
@@ -192,9 +196,110 @@
   const status = (cell) => R.cellStatus(S.lastSeen.get(cell), Date.now());
   const modeOf = (kind) => (kind === 'fading' ? 'fading' : kind === 'back' ? 'back' : 'loop');
   const minutesFor = (mode) => (mode === 'back' ? 15 : mode === 'fading' ? 30 : minutesPref());
+  // How far around you streets are needed: loops reach about 0.45 of their length along streets.
+  const radiusFor = (minutes) => minutes * R.WALK_M_PER_MIN * 0.42 + 150;
+  const MAX_RADIUS = radiusFor(Math.max(...MINUTES));
 
   function planKey(mode, pos) {
     return [mode, minutesFor(mode), seedBump, historyVersion, h3.latLngToCell(pos.lat, pos.lng, 9)].join('|');
+  }
+
+  /**
+   * Plans loops in loop-worker.js, so the map never freezes; on the main thread when
+   * there's no worker. plan() resolves with loops, or null when it couldn't.
+   */
+  const planner = (() => {
+    let worker = null;
+    let broken = typeof Worker !== 'function';
+    let seq = 0;
+    const waits = new Map(); // id or 'cells:key' -> resolve
+    const hiddenByKey = new Map(); // street set -> hexes in privacy zones (asked once per set)
+    const stop = () => {
+      broken = true;
+      if (worker) worker.terminate();
+      worker = null;
+      hiddenByKey.clear();
+      for (const done of waits.values()) done(null);
+      waits.clear();
+    };
+    function get() {
+      if (worker || broken) return worker;
+      try {
+        worker = new Worker('loop-worker.js');
+        worker.onmessage = (e) => {
+          const m = e.data || {};
+          const id = m.type === 'cells' ? `cells:${m.key}` : m.id;
+          const done = waits.get(id);
+          waits.delete(id);
+          if (done) done(m);
+        };
+        worker.onerror = stop;
+      } catch (err) {
+        stop();
+      }
+      return worker;
+    }
+    const ask = (msg, id) => new Promise((resolve) => { waits.set(id, resolve); worker.postMessage(msg); });
+
+    async function inWorker(near, start, minutes, seed, cooling) {
+      if (!get()) return undefined;
+      let hidden = hiddenByKey.get(near.key);
+      if (!hidden) {
+        const reply = await ask({ type: 'graph', key: near.key, ways: near.ways }, `cells:${near.key}`);
+        if (!reply) return undefined;
+        hidden = reply.cells.filter((c) => kit.isHidden(c));
+        hiddenByKey.set(near.key, hidden);
+        while (hiddenByKey.size > 2) hiddenByKey.delete(hiddenByKey.keys().next().value);
+      }
+      const id = ++seq;
+      const reply = await ask({
+        type: 'plan', id, key: near.key, start, minutes, seed, tries: 300, now: Date.now(),
+        lastSeen: [...S.lastSeen], cooling: [...cooling], hidden,
+      }, id);
+      if (!reply) return undefined;
+      if (reply.error === 'no graph') { hiddenByKey.delete(near.key); return undefined; }
+      return reply.error ? null : reply.loops;
+    }
+
+    async function onMainThread(near, start, minutes, seed, cooling) {
+      await new Promise((r) => setTimeout(r, 30)); // let the "planning" card paint first
+      const graph = window.ScoopStreets.graphOf(near);
+      const st = cooling.size ? (c) => (cooling.has(c) ? 'cooling' : status(c)) : status;
+      return R.suggestLoops(graph, start, st, { minutes, seed, tries: 300, hidden: (c) => kit.isHidden(c) });
+    }
+
+    return {
+      get background() { return !broken; },
+      async plan(near, start, minutes, seed, cooling = new Set()) {
+        const loops = await inWorker(near, start, minutes, seed, cooling);
+        return loops !== undefined ? loops : onMainThread(near, start, minutes, seed, cooling);
+      },
+    };
+  })();
+
+  // Loops already planned are kept on the phone: opening the app where you were
+  // shows them at once. They're dropped once you walk (or a day passes).
+  const KEEP_PLANS_MS = DAY;
+  const historyMark = () => {
+    const last = S.walks[S.walks.length - 1];
+    return `${S.walks.length}|${last ? last.end : 0}|${S.visited.size}`;
+  };
+  function savedLoops(mode, minutes, pos) {
+    const kept = load(KEY.plans, null);
+    if (!kept || kept.mark !== historyMark() || Date.now() - kept.at > KEEP_PLANS_MS) return null;
+    if (kit.distance(kept.start, pos) >= REPLAN_AFTER_M) return null;
+    const loops = kept.loops[`${mode}|${minutes}`];
+    return loops && loops.length ? loops : null;
+  }
+  function saveLoops(mode, minutes, start, loops) {
+    let kept = load(KEY.plans, null);
+    if (!kept || kept.mark !== historyMark() || kit.distance(kept.start, start) >= REPLAN_AFTER_M) {
+      kept = { mark: historyMark(), at: Date.now(), start: { lat: start.lat, lng: start.lng }, loops: {} };
+    }
+    kept.loops[`${mode}|${minutes}`] = loops.map((l) => ({
+      ...l, points: l.points.map(([a, b]) => [Math.round(a * 1e6) / 1e6, Math.round(b * 1e6) / 1e6]),
+    }));
+    save(KEY.plans, kept);
   }
 
   /** Make sure loops are planned (or being planned) for this card. `retry` asks the street servers again now. */
@@ -203,16 +308,23 @@
     const pos = here();
     if (!pos) return;
     const mode = modeOf(kind);
-    if (plan && plan.mode === mode && plan.minutes === minutesFor(mode) && plan.version === historyVersion
+    const minutes = minutesFor(mode);
+    if (plan && plan.mode === mode && plan.minutes === minutes && plan.version === historyVersion
       && plan.seed === seedBump && kit.distance(plan.start, pos) < REPLAN_AFTER_M) return;
     const key = planKey(mode, pos);
+    // Planned before, here, since your last walk: show it now.
+    const saved = seedBump === 0 && mode !== 'fading' && !retry ? savedLoops(mode, minutes, pos) : null;
+    if (saved) {
+      plan = { key, mode, minutes, start: pos, loops: saved, idx: 0, version: historyVersion, seed: 0, fading: [] };
+      if (mode === 'loop') planAhead(pos);
+      return;
+    }
     if (planning === key || (planFailedKey === key && !retry)) return;
     planning = key;
     planFailedKey = null;
     planStarted = Date.now();
     planProblem = null;
-    const minutes = minutesFor(mode);
-    const fadingSet = new Set(mode === 'fading' ? fading.cells : []);
+    const cooling = new Set(mode === 'fading' ? fading.cells : []);
     // Say why it's taking a while: the first time, streets are downloaded.
     setTimeout(() => { if (planning === key) render(); }, SLOW_PLAN_MS + 50);
     // Never leave the card waiting: give up after a while and offer to try again.
@@ -226,12 +338,12 @@
     (async () => {
       let loops = [];
       try {
-        const graph = await window.ScoopStreets.graphNear(pos, minutes * R.WALK_M_PER_MIN * 0.5 + 150, { retry });
-        if (!graph) planProblem = window.ScoopStreets.problem || 'unreachable';
-        if (graph && planning === key) {
-          await new Promise((r) => setTimeout(r, 30)); // let the "planning" card paint first
-          const st = fadingSet.size ? (c) => (fadingSet.has(c) ? 'cooling' : status(c)) : status;
-          loops = R.suggestLoops(graph, pos, st, { minutes, seed: 1 + seedBump, tries: 300, hidden: (c) => kit.isHidden(c) });
+        // Streets for every length are on the phone already? Use them all: one graph serves 15, 20 and 30 minutes.
+        const radius = await window.ScoopStreets.hasFresh(pos, MAX_RADIUS) ? MAX_RADIUS : radiusFor(minutes);
+        const near = await window.ScoopStreets.waysNear(pos, radius, { retry });
+        if (!near) planProblem = window.ScoopStreets.problem || 'unreachable';
+        if (near && planning === key) {
+          loops = (await planner.plan(near, pos, minutes, 1 + seedBump, cooling)) || [];
           if (!loops.length) planProblem = 'none';
         }
       } catch (err) {
@@ -241,14 +353,43 @@
       if (planning !== key) return;
       planning = null;
       if (loops.length) {
-        plan = { key, mode, minutes, start: pos, loops, idx: 0, version: historyVersion, seed: seedBump, fading: [...fadingSet] };
+        plan = { key, mode, minutes, start: pos, loops, idx: 0, version: historyVersion, seed: seedBump, fading: [...cooling] };
         planProblem = null;
+        if (seedBump === 0 && mode !== 'fading') saveLoops(mode, minutes, pos, loops);
+        if (mode === 'loop') planAhead(pos);
       } else {
         planFailedKey = key;
         if (plan && plan.mode === mode) plan = null;
       }
       render();
     })();
+  }
+
+  /**
+   * Once a loop is showing, quietly plan the other lengths (fetching the extra streets
+   * once), so switching 15 / 20 / 30 min is instant. Only with the worker: it never
+   * holds up the map.
+   */
+  let aheadFor = null;
+  function planAhead(pos) {
+    if (!planner.background) return;
+    const mark = `${historyMark()}|${h3.latLngToCell(pos.lat, pos.lng, 9)}`;
+    if (aheadFor === mark) return;
+    aheadFor = mark;
+    setTimeout(async () => {
+      try {
+        const near = await window.ScoopStreets.waysNear(pos, MAX_RADIUS);
+        if (!near) return;
+        for (const m of MINUTES) {
+          if (aheadFor !== mark || S.walking()) return;
+          if (savedLoops('loop', m, pos)) continue;
+          const loops = await planner.plan(near, pos, m, 1);
+          if (loops && loops.length && aheadFor === mark) saveLoops('loop', m, pos, loops);
+        }
+      } catch (err) {
+        // Planned when asked instead.
+      }
+    }, 1500);
   }
   const planFailed = (kind) => !!planFailedKey && planFailedKey.startsWith(modeOf(kind) + '|');
 
@@ -420,6 +561,14 @@
     }, icon('redo'), label || 'Another route', p ? h('span', { class: 'hs-count' }, `${p.idx + 1} of ${p.loops.length}`) : null);
   }
 
+  /** Start a walk without the suggested loop: no guide on the map, go where you like. */
+  function ownWay() {
+    return h('button', {
+      type: 'button', class: 'hs-link',
+      onclick: () => { freeWalk = true; S.startWalk(); },
+    }, icon('free'), 'Walk my own way');
+  }
+
   function waiting(text) {
     return h('div', { class: 'hs-wait', role: 'status' }, h('span', { class: 'hs-spin', 'aria-hidden': 'true' }), text);
   }
@@ -458,7 +607,7 @@
         h('div', { class: 'hs-title-row' }, h('b', { class: 'hs-title' }, `${Math.round(l.minutes)}-minute loop`), h('span', { class: 'hs-km' }, `${(l.length / 1000).toFixed(1)} km`)),
         loopRows(l),
         gainBox(l),
-        anotherRoute('loop'),
+        h('div', { class: 'hs-actions spread' }, anotherRoute('loop'), ownWay()),
       ] : planFailed('loop') ? planFailCard() : waiting(planningText('Planning loops on the streets around you…')));
   }
 
@@ -472,7 +621,7 @@
       eyebrow('you', null, 'Welcome back', closeBtn('back', endOfToday())),
       h('b', { class: 'hs-title' }, 'A short loop from right here'),
       h('p', { class: 'hs-sub' }, l ? `${Math.round(l.minutes)} minutes, ${(l.length / 1000).toFixed(1)} km${l.counts.new ? `, ${plural(l.counts.new, 'hex', 'hexes')} you've never walked` : ''}. ${kept}` : kept),
-      l ? anotherRoute('back', 'Other routes') : isPlanning('back') ? waiting(planningText('Planning a short loop…')) : null);
+      l ? h('div', { class: 'hs-actions spread' }, anotherRoute('back', 'Other routes'), ownWay()) : isPlanning('back') ? waiting(planningText('Planning a short loop…')) : null);
   }
 
   function fadingCard(fading) {
@@ -486,6 +635,7 @@
         + (l && l.counts.cooling ? ` This ${Math.round(l.minutes)}-minute loop rewarms ${l.counts.cooling >= n ? (n === 1 ? 'it' : `all ${n}`) : l.counts.cooling}.` : '')),
       h('div', { class: 'hs-actions' },
         h('button', { type: 'button', class: 'hs-link', onclick: () => fitCard('fading', fading) }, icon('eye'), 'Show on the map'),
+        l ? ownWay() : null,
         l ? null : isPlanning('fading') ? waiting(planningText('Planning a loop through them…')) : null));
   }
 
@@ -666,6 +816,14 @@
     }).observe(sheetEl);
   }
 
+  // While you walk a loop: one tap hides it and the walk carries on, your own way.
+  const guidePill = h('button', {
+    type: 'button', class: 'guide-pill', id: 'guidePill', hidden: true,
+    onclick: () => { guide = null; showGuidePill(); render(); S.toast('Loop hidden · walk your own way'); },
+  }, icon('close'), 'Hide loop');
+  document.body.append(guidePill);
+  function showGuidePill() { guidePill.hidden = !(guide && S.walking()); }
+
   // ---------- events ----------
 
   document.addEventListener('scoop:profile', (e) => {
@@ -683,12 +841,15 @@
   document.addEventListener('scoop:walk-start', () => {
     const kind = $('homeSheet').dataset.kind;
     const l = document.body.classList.contains('smart-on') && kind ? loopOf(kind) : null;
-    guide = l && (kind === 'loop' || kind === 'back' || kind === 'fading') ? l.points : null;
+    guide = l && !freeWalk && (kind === 'loop' || kind === 'back' || kind === 'fading') ? l.points : null;
+    freeWalk = false;
+    showGuidePill();
     warmthBefore = warmth ? { id: warmth.district.id, name: warmth.district.name, pct: warmth.pct } : null;
     render();
   });
   document.addEventListener('scoop:walk-stop', (e) => {
     guide = null;
+    showGuidePill();
     historyVersion++;
     const { walk, saved, cells } = e.detail || {};
     if (saved && walk) {
