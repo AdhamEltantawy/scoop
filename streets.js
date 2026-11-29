@@ -185,7 +185,8 @@
     let reached = false;
     while (want.length && Date.now() - started < SHARED_FOR_MS) {
       const ctl = typeof AbortController === 'function' ? new AbortController() : null;
-      const timer = ctl ? setTimeout(() => ctl.abort(), SHARED_TIMEOUT_MS) : null;
+      const ms = Math.max(5000, Math.min(SHARED_TIMEOUT_MS, SHARED_FOR_MS - (Date.now() - started)));
+      const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
       try {
         const res = await fetch(SHARED, {
           method: 'POST',
