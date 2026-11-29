@@ -2165,6 +2165,8 @@
   let landmarksById = new Map();
   let landmarkBlocks = new Set();
   let landmarksLoadedAt = 0;
+  /** True once the landmarks around you are known (loaded, or the signed-out pins): home.js plans loops past them. */
+  let landmarksReady = false;
   let landmarksLoading = false;
   let landmarkAlerts = core.pruneAlerted(loadJSON(LANDMARK_ALERTS_KEY, {}));
   let alertedLandmark = null;
@@ -2212,6 +2214,7 @@
       }
       landmarkBlocks = new Set(disk);
       landmarksLoadedAt = Date.now();
+      landmarksReady = true;
       drawLandmarks();
       const pos = S.position();
       if (pos) lookHere(pos.latlng, pos.accuracy);
@@ -2241,6 +2244,7 @@
       landmarksByCell.get(l.cell).push(l);
       landmarksById.set(l.id, l);
     });
+    landmarksReady = true;
     drawLandmarks();
   }
 
@@ -2291,6 +2295,20 @@
       }).on('click', () => openHex(cell)).addTo(landmarkLayer);
     }
     toggleLandmarks();
+    document.dispatchEvent(new CustomEvent('scoop:landmarks'));
+  }
+
+  /**
+   * The landmarks around you for home.js's loops: only what the map already shows
+   * (a secret one is just "a landmark" with its emoji kind kept back), or null
+   * while they're not known yet.
+   */
+  function landmarksForLoops() {
+    if (!landmarksReady) return null;
+    return [...landmarksById.values()].map((l) => ({
+      id: l.id, cell: l.cell, secret: !!l.teaser || isSecret(l), mine: !!l.mine,
+      title: l.teaser || isSecret(l) ? null : l.title, icon: l.teaser || isSecret(l) ? '?' : kindOf(l).icon,
+    }));
   }
 
   /** A hex's landmarks: straight to the one, or a list when there are several. */
@@ -3314,6 +3332,7 @@
     reactBar, yourLandmarkCard, backToSocial,
     compareWith: (friend) => showFriendOverlay(friend),
     LANDMARK_MAX_ACCURACY,
+    landmarks: landmarksForLoops,
   };
   document.dispatchEvent(new CustomEvent('scoop:kit', { detail: window.scoopKit }));
 })();

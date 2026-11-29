@@ -9,7 +9,8 @@
  * How a loop is planned: try a few hundred loops from the start through two or
  * three waypoints and back, each leg a shortest path that avoids streets already
  * used; score each by the hexes it crosses (cooling first, then never walked);
- * keep the best few that differ from each other.
+ * keep the best few that differ from each other. Landmarks nearby (their hexes)
+ * pull waypoints towards them and add to a loop's score when it passes one.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -36,6 +37,8 @@
 
   // What a hex is worth to walk, by its state in your history.
   const VALUE = { cooling: 3, new: 2, faded: 1.5, warm: 0.3 };
+  // A landmark on the way is worth a few new hexes: a reason to walk that street.
+  const LANDMARK_VALUE = 6;
 
   /** A hex's state, the same rule as the home card: walked 30–60 days ago is cooling. */
   function cellStatus(lastSeen, now) {
@@ -290,14 +293,17 @@
    * @param opts.tries    loops to try (default 400)
    * @param opts.seed     same seed, same loops ("Another route" can bump it)
    * @param opts.hidden   (cell) => true for hexes in a privacy zone: never counted or returned
-   * @returns best first: { points: [[lat, lng]…], length, minutes, cells, counts, overlap, busy, score }
+   * @param opts.landmarks hexes with a landmark on them: loops try to pass them
+   * @returns best first: { points: [[lat, lng]…], length, minutes, cells, counts, landmarks, overlap, busy, score }
+   *          (`landmarks`: the landmark hexes the loop passes, in walking order)
    */
   function suggestLoops(g, start, status, opts = {}) {
     const { minutes = 20, count = 3, tries = 400, seed = 1, hidden = () => false } = opts;
+    const marks = new Set((opts.landmarks || []).filter((c) => !hidden(c)));
     const target = minutes * WALK_M_PER_MIN;
     const s = nearestNode(g, start);
     if (!s) return [];
-    const valueOf = (cell) => (hidden(cell) ? 0 : VALUE[status(cell)] || 0);
+    const valueOf = (cell) => (hidden(cell) ? 0 : (marks.has(cell) ? LANDMARK_VALUE : 0) + (VALUE[status(cell)] || 0));
 
     // Waypoints a sensible distance away, more likely where the hexes are worth walking.
     const pool = [];
@@ -340,7 +346,7 @@
       if (!ok || !route.length) continue;
       const length = route.reduce((m, e) => m + e.len, 0);
       if (length < target * 0.88 || length > target * 1.1) continue;
-      candidates.push(scoreLoop(g, s.id, route, length, target, status, hidden));
+      candidates.push(scoreLoop(g, s.id, route, length, target, status, hidden, marks));
     }
 
     candidates.sort((a, b) => b.score - a.score);
@@ -352,7 +358,7 @@
     return chosen.map(({ cellSet, ...loop }) => loop);
   }
 
-  function scoreLoop(g, startId, route, length, target, status, hidden) {
+  function scoreLoop(g, startId, route, length, target, status, hidden, marks = new Set()) {
     const used = new Set();
     const cellSet = new Set();
     let repeated = 0, busy = 0;
@@ -364,7 +370,10 @@
     }
     const counts = { new: 0, cooling: 0, faded: 0, warm: 0 };
     for (const c of cellSet) counts[status(c)]++;
-    const value = counts.cooling * VALUE.cooling + counts.new * VALUE.new + counts.faded * VALUE.faded + counts.warm * VALUE.warm;
+    // A Set keeps first-seen order, so these come in the order you walk past them.
+    const landmarks = marks.size ? [...cellSet].filter((c) => marks.has(c)) : [];
+    const value = counts.cooling * VALUE.cooling + counts.new * VALUE.new + counts.faded * VALUE.faded + counts.warm * VALUE.warm
+      + landmarks.length * LANDMARK_VALUE;
     const overlap = repeated / length;
     busy /= length;
     const points = [[g.nodes.get(startId).lat, g.nodes.get(startId).lng]];
@@ -375,14 +384,14 @@
       points.push([n.lat, n.lng]);
     }
     return {
-      points, length, minutes: length / WALK_M_PER_MIN, cells: [...cellSet], cellSet, counts, overlap, busy,
+      points, length, minutes: length / WALK_M_PER_MIN, cells: [...cellSet], cellSet, counts, landmarks, overlap, busy,
       // Hex value, less any street walked twice or busy road, closer to the time asked is better.
       score: value * (1 - overlap) ** 2 * (1 - 0.7 * busy) * (1 - Math.abs(length - target) / target),
     };
   }
 
   return {
-    WALK_M_PER_MIN, STREET_COST, VALUE, TILE_DEG,
+    WALK_M_PER_MIN, STREET_COST, VALUE, LANDMARK_VALUE, TILE_DEG,
     cellStatus, streetTiles, tileOf, overpassQuery, waysByTile, distance, buildGraph, nearestNode, reach, shortestPath, suggestLoops,
   };
 });

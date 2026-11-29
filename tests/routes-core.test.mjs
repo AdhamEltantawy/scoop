@@ -182,6 +182,23 @@ test('hexes in a privacy zone are never counted or returned', () => {
   }
 });
 
+test('loops lean towards landmarks nearby and say which ones they pass', () => {
+  // Two landmarks on street corners a few blocks out, on opposite sides.
+  const marks = [at(8, 3), at(2, 8)].map((p) => h3.latLngToCell(p.lat, p.lng, 10));
+  const without = routes.suggestLoops(graph, CENTER, allNew, { minutes: 15, seed: 3 });
+  const withMarks = routes.suggestLoops(graph, CENTER, allNew, { minutes: 15, seed: 3, landmarks: marks });
+  const passed = (loops) => loops.reduce((n, l) => n + l.cells.filter((c) => marks.includes(c)).length, 0);
+  assert.ok(withMarks[0].landmarks.length > 0, 'the best loop passes a landmark');
+  assert.ok(passed(withMarks) >= passed(without));
+  for (const l of withMarks) {
+    assert.deepEqual(l.landmarks, l.cells.filter((c) => marks.includes(c)), 'in walking order, only the ones on the way');
+  }
+  assert.deepEqual(without[0].landmarks, []);
+  // A landmark in a privacy zone is never aimed for or named.
+  const hiddenMark = routes.suggestLoops(graph, CENTER, allNew, { minutes: 15, seed: 3, landmarks: marks, hidden: (c) => c === marks[0] });
+  for (const l of hiddenMark) assert.ok(!l.landmarks.includes(marks[0]));
+});
+
 test('no loops when the time asked does not fit the streets around you', () => {
   assert.deepEqual(routes.suggestLoops(graph, CENTER, allNew, { minutes: 200 }), []);
   const fragmentOnly = routes.buildGraph(gridWays().slice(-1), h3);

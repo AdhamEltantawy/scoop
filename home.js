@@ -9,7 +9,11 @@
  * Every card but the loop can be closed, and the next match takes its place.
  *
  * When the card suggests a loop, Start walk says so ("Start this loop · 20 min")
- * and the loop stays on the map as a guide while you walk it.
+ * and the loop stays on the map as a guide while you walk it. Loops lean towards
+ * landmarks nearby (social.js) and the card names the ones on the way.
+ *
+ * The card can be pushed down (tap the handle, or swipe it down) to free the
+ * map: only its top line stays. A different card comes back up in full.
  *
  * Signed in and in a known district, two pills replace the stats card at the
  * top: this week's district matchup and your own walking days. Signed out, the
@@ -32,7 +36,7 @@
     aim: 'scoop.weekAim.v1',
     dismissed: 'scoop.homeDismissed.v1',
     remind: 'scoop.walkRemind.v1',
-    plans: 'scoop.loopPlans.v1',
+    plans: 'scoop.loopPlans.v2',
   };
   const MINUTES = [15, 20, 30];
   const AIMS = [2, 3, 4, 5, 7];
@@ -50,6 +54,7 @@
   const save = (k, v) => {
     try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* fine */ }
   };
+  save('scoop.loopPlans.v1', null); // kept loops from before landmarks: planned again
   const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   const css = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
   const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -65,6 +70,7 @@
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
     free: '<path d="M13 4a1.6 1.6 0 110 .01M10 21l2-6 3 3v3M9.5 11l2.5-3 2.5 2.5L17 11M12 8l-1.5 7"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0113 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   };
   function icon(name) {
     const span = document.createElement('span');
@@ -113,6 +119,9 @@
   let guide = null;
   /** Set by "Walk my own way" just before the walk starts. */
   let freeWalk = false;
+  /** The card pushed down to its top line, and which card that was (a new one comes back up). */
+  let collapsed = false;
+  let collapsedCard = null;
   const fitted = new Set();
 
   const circles = () => (window.scoopCircles ? window.scoopCircles.circles : []);
@@ -206,6 +215,31 @@
     return { kind, circle, fading };
   }
 
+  // ---------- landmarks on the way ----------
+
+  /** Landmarks within a loop's reach (social.js), or null while they aren't known yet. */
+  function landmarksNear(pos) {
+    const all = kit.landmarks ? kit.landmarks() : null;
+    if (!all) return null;
+    return all.filter((l) => {
+      if (!l.cell || kit.isHidden(l.cell)) return false;
+      const [lat, lng] = h3.cellToLatLng(l.cell);
+      return kit.distance(pos, { lat, lng }) <= MAX_RADIUS + 100;
+    });
+  }
+  /** Their hexes, and a short mark of them: a plan is redone when it changes. */
+  const landmarkCells = (list) => [...new Set((list || []).map((l) => l.cell))].sort();
+  const landmarkMark = (cells) => cells.join(',');
+
+  /** The landmarks a loop passes, in walking order, from what's known now. */
+  function landmarksOn(l) {
+    if (!l || !l.landmarks || !l.landmarks.length) return [];
+    const all = (kit.landmarks && kit.landmarks()) || [];
+    const byCell = new Map();
+    for (const m of all) { if (!byCell.has(m.cell)) byCell.set(m.cell, []); byCell.get(m.cell).push(m); }
+    return l.landmarks.flatMap((c) => byCell.get(c) || []);
+  }
+
   // ---------- planning loops ----------
 
   const status = (cell) => R.cellStatus(S.lastSeen.get(cell), Date.now());
@@ -215,8 +249,8 @@
   const radiusFor = (minutes) => minutes * R.WALK_M_PER_MIN * 0.42 + 150;
   const MAX_RADIUS = radiusFor(Math.max(...MINUTES));
 
-  function planKey(mode, pos) {
-    return [mode, minutesFor(mode), seedBump, historyVersion, h3.latLngToCell(pos.lat, pos.lng, 9)].join('|');
+  function planKey(mode, pos, lm) {
+    return [mode, minutesFor(mode), seedBump, historyVersion, h3.latLngToCell(pos.lat, pos.lng, 9), lm].join('|');
   }
 
   /**
@@ -256,7 +290,7 @@
     }
     const ask = (msg, id) => new Promise((resolve) => { waits.set(id, resolve); worker.postMessage(msg); });
 
-    async function inWorker(near, start, minutes, seed, cooling) {
+    async function inWorker(near, start, minutes, seed, cooling, landmarks) {
       if (!get()) return undefined;
       let hidden = hiddenByKey.get(near.key);
       if (!hidden) {
@@ -269,25 +303,25 @@
       const id = ++seq;
       const reply = await ask({
         type: 'plan', id, key: near.key, start, minutes, seed, tries: 300, now: Date.now(),
-        lastSeen: [...S.lastSeen], cooling: [...cooling], hidden,
+        lastSeen: [...S.lastSeen], cooling: [...cooling], hidden, landmarks,
       }, id);
       if (!reply) return undefined;
       if (reply.error === 'no graph') { hiddenByKey.delete(near.key); return undefined; }
       return reply.error ? null : reply.loops;
     }
 
-    async function onMainThread(near, start, minutes, seed, cooling) {
+    async function onMainThread(near, start, minutes, seed, cooling, landmarks) {
       await new Promise((r) => setTimeout(r, 30)); // let the "planning" card paint first
       const graph = window.ScoopStreets.graphOf(near);
       const st = cooling.size ? (c) => (cooling.has(c) ? 'cooling' : status(c)) : status;
-      return R.suggestLoops(graph, start, st, { minutes, seed, tries: 300, hidden: (c) => kit.isHidden(c) });
+      return R.suggestLoops(graph, start, st, { minutes, seed, tries: 300, hidden: (c) => kit.isHidden(c), landmarks });
     }
 
     return {
       get background() { return !broken; },
-      async plan(near, start, minutes, seed, cooling = new Set()) {
-        const loops = await inWorker(near, start, minutes, seed, cooling);
-        return loops !== undefined ? loops : onMainThread(near, start, minutes, seed, cooling);
+      async plan(near, start, minutes, seed, cooling = new Set(), landmarks = []) {
+        const loops = await inWorker(near, start, minutes, seed, cooling, landmarks);
+        return loops !== undefined ? loops : onMainThread(near, start, minutes, seed, cooling, landmarks);
       },
     };
   })();
@@ -299,21 +333,26 @@
     const last = S.walks[S.walks.length - 1];
     return `${S.walks.length}|${last ? last.end : 0}|${S.visited.size}`;
   };
-  function savedLoops(mode, minutes, pos) {
+  /** Kept loops for here: { loops, lm }. `lm` null takes them whatever landmarks they were planned with. */
+  function savedLoops(mode, minutes, pos, lm = null) {
     const kept = load(KEY.plans, null);
     if (!kept || kept.mark !== historyMark() || Date.now() - kept.at > KEEP_PLANS_MS) return null;
     if (kit.distance(kept.start, pos) >= REPLAN_AFTER_M) return null;
-    const loops = kept.loops[`${mode}|${minutes}`];
-    return loops && loops.length ? loops : null;
+    const got = kept.loops[`${mode}|${minutes}`];
+    if (!got || !got.loops || !got.loops.length) return null;
+    return lm === null || got.lm === lm ? got : null;
   }
-  function saveLoops(mode, minutes, start, loops) {
+  function saveLoops(mode, minutes, start, loops, lm) {
     let kept = load(KEY.plans, null);
     if (!kept || kept.mark !== historyMark() || kit.distance(kept.start, start) >= REPLAN_AFTER_M) {
       kept = { mark: historyMark(), at: Date.now(), start: { lat: start.lat, lng: start.lng }, loops: {} };
     }
-    kept.loops[`${mode}|${minutes}`] = loops.map((l) => ({
-      ...l, points: l.points.map(([a, b]) => [Math.round(a * 1e6) / 1e6, Math.round(b * 1e6) / 1e6]),
-    }));
+    kept.loops[`${mode}|${minutes}`] = {
+      lm,
+      loops: loops.map((l) => ({
+        ...l, points: l.points.map(([a, b]) => [Math.round(a * 1e6) / 1e6, Math.round(b * 1e6) / 1e6]),
+      })),
+    };
     save(KEY.plans, kept);
   }
 
@@ -324,13 +363,18 @@
     if (!pos) return;
     const mode = modeOf(kind);
     const minutes = minutesFor(mode);
+    // Landmarks not known yet (null): plan without them, and again once they are.
+    const marks = landmarksNear(pos);
+    const cellsLm = landmarkCells(marks);
+    const lm = marks ? landmarkMark(cellsLm) : null;
     if (plan && plan.mode === mode && plan.minutes === minutes && plan.version === historyVersion
-      && plan.seed === seedBump && kit.distance(plan.start, pos) < REPLAN_AFTER_M) return;
-    const key = planKey(mode, pos);
+      && plan.seed === seedBump && kit.distance(plan.start, pos) < REPLAN_AFTER_M
+      && (lm === null || plan.lm === lm)) return;
+    const key = planKey(mode, pos, lm || '');
     // Planned before, here, since your last walk: show it now.
-    const saved = seedBump === 0 && mode !== 'fading' && !retry ? savedLoops(mode, minutes, pos) : null;
+    const saved = seedBump === 0 && mode !== 'fading' && !retry ? savedLoops(mode, minutes, pos, lm) : null;
     if (saved) {
-      plan = { key, mode, minutes, start: pos, loops: saved, idx: 0, version: historyVersion, seed: 0, fading: [] };
+      plan = { key, mode, minutes, start: pos, loops: saved.loops, idx: 0, version: historyVersion, seed: 0, fading: [], lm: saved.lm };
       if (mode === 'loop') planAhead(pos);
       return;
     }
@@ -359,7 +403,7 @@
         const near = await window.ScoopStreets.waysNear(pos, radius, { retry });
         if (!near) planProblem = window.ScoopStreets.problem || 'unreachable';
         if (near && planning === key) {
-          loops = (await planner.plan(near, pos, minutes, 1 + seedBump, cooling)) || [];
+          loops = (await planner.plan(near, pos, minutes, 1 + seedBump, cooling, cellsLm)) || [];
           if (!loops.length) planProblem = 'none';
         }
       } catch (err) {
@@ -369,11 +413,11 @@
       if (planning !== key) return;
       planning = null;
       if (loops.length) {
-        plan = { key, mode, minutes, start: pos, loops, idx: 0, version: historyVersion, seed: seedBump, fading: [...cooling] };
+        plan = { key, mode, minutes, start: pos, loops, idx: 0, version: historyVersion, seed: seedBump, fading: [...cooling], lm: lm || '' };
         planProblem = null;
         autoRetries = 0;
         autoRetryAt = 0;
-        if (seedBump === 0 && mode !== 'fading') saveLoops(mode, minutes, pos, loops);
+        if (seedBump === 0 && mode !== 'fading') saveLoops(mode, minutes, pos, loops, lm || '');
         if (mode === 'loop') planAhead(pos);
       } else {
         planFailedKey = key;
@@ -392,7 +436,11 @@
   let aheadFor = null;
   function planAhead(pos) {
     if (!planner.background) return;
-    const mark = `${historyMark()}|${h3.latLngToCell(pos.lat, pos.lng, 9)}`;
+    const marks = landmarksNear(pos);
+    if (!marks) return; // planned once the landmarks are known
+    const cellsLm = landmarkCells(marks);
+    const lm = landmarkMark(cellsLm);
+    const mark = `${historyMark()}|${h3.latLngToCell(pos.lat, pos.lng, 9)}|${lm}`;
     if (aheadFor === mark) return;
     aheadFor = mark;
     setTimeout(async () => {
@@ -401,9 +449,9 @@
         if (!near) return;
         for (const m of MINUTES) {
           if (aheadFor !== mark || S.walking()) return;
-          if (savedLoops('loop', m, pos)) continue;
-          const loops = await planner.plan(near, pos, m, 1);
-          if (loops && loops.length && aheadFor === mark) saveLoops('loop', m, pos, loops);
+          if (savedLoops('loop', m, pos, lm)) continue;
+          const loops = await planner.plan(near, pos, m, 1, new Set(), cellsLm);
+          if (loops && loops.length && aheadFor === mark) saveLoops('loop', m, pos, loops, lm);
         }
       } catch (err) {
         // Planned when asked instead.
@@ -459,6 +507,10 @@
     if (fresh.length) S.hexLayer(fresh, { pane: 'walk', color: you, weight: 1.5, dashArray: '3 3', fillColor: you, fillOpacity: 0.1, interactive: false }).addTo(planLayer);
     if (cooling.length) S.hexLayer(cooling, { pane: 'walk', color: ember, weight: 2.5, fill: false, interactive: false }).addTo(planLayer);
     line(l.points);
+    // The landmarks on the way: a dot on the line, seen even when the map is too far out for their pins.
+    for (const c of new Set(landmarksOn(l).map((m) => m.cell))) {
+      L.circleMarker(h3.cellToLatLng(c), { pane: 'walk', radius: 7, color: you, weight: 3, fillColor: surface, fillOpacity: 1, interactive: false }).addTo(planLayer);
+    }
   }
 
   function drawMeetingPoints() {
@@ -551,8 +603,25 @@
     if (l.counts.cooling) rows.push(h('span', { class: 'hs-row' }, icon('flame'), `Rewarms ${plural(l.counts.cooling, 'cooling hex', 'cooling hexes')}`));
     if (l.counts.faded) rows.push(h('span', { class: 'hs-row' }, icon('flame'), `Brings back ${plural(l.counts.faded, 'grey hex', 'grey hexes')}`));
     if (l.counts.new) rows.push(h('span', { class: 'hs-row new' }, icon('hex'), `${plural(l.counts.new, 'hex', 'hexes')} you've never walked`));
-    if (!rows.length) rows.push(h('span', { class: 'hs-row' }, icon('route'), 'Streets you walked lately'));
+    const mark = landmarkRow(l);
+    if (!rows.length && !mark) rows.push(h('span', { class: 'hs-row' }, icon('route'), 'Streets you walked lately'));
+    if (mark) rows.unshift(mark);
     return h('div', { class: 'hs-rows' }, rows);
+  }
+
+  /** "Passes 🌅 Nile view" / "Passes 3 landmarks · 1 to find": what's on the way. */
+  function landmarkRow(l) {
+    const on = landmarksOn(l);
+    if (!on.length) return null;
+    const secret = on.filter((m) => m.secret).length;
+    let text;
+    if (on.length === 1) {
+      const m = on[0];
+      text = m.secret ? "Passes a landmark you haven't found yet" : `Passes ${m.mine ? 'your landmark ' : ''}${m.icon} ${m.title || 'a landmark'}`;
+    } else {
+      text = `Passes ${on.length} landmarks ${on.slice(0, 5).map((m) => m.icon).join(' ')}${secret ? ` · ${secret} to find` : ''}`;
+    }
+    return h('span', { class: 'hs-row mark' }, icon('pin'), h('span', { dir: 'auto' }, text));
   }
 
   function gainBox(l) {
@@ -638,6 +707,7 @@
       eyebrow('you', null, 'Welcome back', closeBtn('back', endOfToday())),
       h('b', { class: 'hs-title' }, 'A short loop from right here'),
       h('p', { class: 'hs-sub' }, l ? `${Math.round(l.minutes)} minutes, ${(l.length / 1000).toFixed(1)} km${l.counts.new ? `, ${plural(l.counts.new, 'hex', 'hexes')} you've never walked` : ''}. ${kept}` : kept),
+      l && landmarkRow(l) ? h('div', { class: 'hs-rows' }, landmarkRow(l)) : null,
       l ? h('div', { class: 'hs-actions spread' }, anotherRoute('back', 'Other routes'), ownWay()) : isPlanning('back') ? waiting(planningText('Planning a short loop…')) : null);
   }
 
@@ -650,6 +720,7 @@
       h('b', { class: 'hs-title' }, `${plural(n, 'of your hexes goes', 'of your hexes go')} grey ${when}`),
       h('p', { class: 'hs-sub' }, `You last walked ${n === 1 ? 'it' : 'them'} about 8 weeks ago. ${n === 1 ? "It's" : "They're"} outlined on the map.`
         + (l && l.counts.cooling ? ` This ${Math.round(l.minutes)}-minute loop rewarms ${l.counts.cooling >= n ? (n === 1 ? 'it' : `all ${n}`) : l.counts.cooling}.` : '')),
+      l && landmarkRow(l) ? h('div', { class: 'hs-rows' }, landmarkRow(l)) : null,
       h('div', { class: 'hs-actions' },
         h('button', { type: 'button', class: 'hs-link', onclick: () => fitCard('fading', fading) }, icon('eye'), 'Show on the map'),
         l ? ownWay() : null,
@@ -811,7 +882,16 @@
     document.body.classList.toggle('smart-on', on);
     sheet.hidden = !on;
     if (on) {
-      fill(sheet, h('div', { class: 'hs-handle', 'aria-hidden': 'true' }), card);
+      // A different card than the one pushed down comes back up in full.
+      const cardId = kind === 'done' && justWalked ? `done:${justWalked.end}` : kind === 'circle' && circle ? `circle:${circle.session}` : kind;
+      if (collapsed && collapsedCard !== cardId) collapsed = false;
+      collapsedCard = cardId;
+      fill(sheet, h('button', {
+        type: 'button', class: 'hs-handle', 'aria-expanded': String(!collapsed),
+        'aria-label': collapsed ? 'Show the whole card' : 'Push the card down',
+        onclick: () => setCollapsed(!collapsed),
+      }, h('span', { class: 'hs-grip' })), card);
+      sheet.classList.toggle('collapsed', collapsed);
       sheet.dataset.kind = kind;
     }
     setCaption(on ? caption(kind) : null);
@@ -824,8 +904,56 @@
     }
   }
 
+  function setCollapsed(down) {
+    if (collapsed === down) return;
+    collapsed = down;
+    render();
+  }
+
   // Keep the map's buttons and banners clear of the sheet.
   const sheetEl = $('homeSheet');
+  // Swipe the card down to push it out of the way, up to bring it back; tap its top line when it's down.
+  if (sheetEl) {
+    let drag = null;
+    let swallowClick = false;
+    const grabbable = (t) => t.closest('.hs-handle') || (t.closest('.hs-top') && !t.closest('button'));
+    sheetEl.addEventListener('pointerdown', (e) => {
+      if (!grabbable(e.target)) return;
+      drag = { y: e.clientY, id: e.pointerId, dy: 0 };
+    });
+    sheetEl.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.dy = e.clientY - drag.y;
+      if (Math.abs(drag.dy) < 6) return;
+      if (!sheetEl.hasPointerCapture(e.pointerId)) sheetEl.setPointerCapture(e.pointerId);
+      // Follow the finger the way it can go; a little give the other way.
+      const dy = collapsed ? Math.max(drag.dy, -60) : Math.max(drag.dy, 0);
+      sheetEl.style.transition = 'none';
+      sheetEl.style.transform = `translateY(${collapsed ? Math.min(dy, 12) : dy}px)`;
+    });
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const { dy } = drag;
+      drag = null;
+      sheetEl.style.transition = '';
+      sheetEl.style.transform = '';
+      if (Math.abs(dy) < 6) return; // a tap: the click handles it
+      swallowClick = true;
+      setTimeout(() => { swallowClick = false; }, 0);
+      if (!collapsed && dy > 50) setCollapsed(true);
+      else if (collapsed && dy < -30) setCollapsed(false);
+    };
+    sheetEl.addEventListener('pointerup', end);
+    sheetEl.addEventListener('pointercancel', end);
+    sheetEl.addEventListener('click', (e) => {
+      if (swallowClick) { e.stopPropagation(); e.preventDefault(); swallowClick = false; return; }
+      if (collapsed && !e.target.closest('.hs-handle') && e.target.closest('.hs-card')) {
+        e.stopPropagation();
+        e.preventDefault();
+        setCollapsed(false);
+      }
+    }, true);
+  }
   if (sheetEl && typeof ResizeObserver === 'function') {
     new ResizeObserver(() => {
       const hgt = sheetEl.hidden ? 0 : Math.round(sheetEl.getBoundingClientRect().height);
@@ -848,6 +976,8 @@
     setTimeout(() => loadWarmth(true), 1500); // after the district you're in is known
   });
   document.addEventListener('scoop:circles', render);
+  // Landmarks loaded or changed: loops are planned again only if the ones within reach changed.
+  document.addEventListener('scoop:landmarks', () => { if (!S.walking()) render(); });
   document.addEventListener('scoop:hood', () => loadWarmth(false));
   document.addEventListener('scoop:render', () => {
     // The phase (idle, walking…) is set on every render; follow it without redrawing every frame.
