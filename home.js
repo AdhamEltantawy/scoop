@@ -38,6 +38,8 @@
   const WARMTH_REFRESH_MS = 5 * 60000;
   const FADE_NEAR_M = 1500;
   const REPLAN_AFTER_M = 150;
+  const SLOW_PLAN_MS = 6000;
+  const GIVE_UP_MS = 90000; // streets.js gives up within ~70 s; this is the backstop
   const REMIND_ID = 7999998;
   const LN = S.LocalNotifications;
 
@@ -80,6 +82,10 @@
   let plan = null;
   let planning = null; // key being planned
   let planFailedKey = null;
+  let planStarted = 0;
+  /** Why the last plan found nothing: 'offline' | 'unreachable' | 'slow' | 'none' */
+  let planProblem = null;
+  let retryNext = false;
   let historyVersion = 0;
   let seedBump = 0;
   /** The walk you just finished, for the done card. */
@@ -191,8 +197,8 @@
     return [mode, minutesFor(mode), seedBump, historyVersion, h3.latLngToCell(pos.lat, pos.lng, 9)].join('|');
   }
 
-  /** Make sure loops are planned (or being planned) for this card. */
-  function ensurePlan(kind, fading) {
+  /** Make sure loops are planned (or being planned) for this card. `retry` asks the street servers again now. */
+  function ensurePlan(kind, fading, retry = false) {
     if (!R || !window.ScoopStreets) return;
     const pos = here();
     if (!pos) return;
@@ -200,27 +206,43 @@
     if (plan && plan.mode === mode && plan.minutes === minutesFor(mode) && plan.version === historyVersion
       && plan.seed === seedBump && kit.distance(plan.start, pos) < REPLAN_AFTER_M) return;
     const key = planKey(mode, pos);
-    if (planning === key || planFailedKey === key) return;
+    if (planning === key || (planFailedKey === key && !retry)) return;
     planning = key;
+    planFailedKey = null;
+    planStarted = Date.now();
+    planProblem = null;
     const minutes = minutesFor(mode);
     const fadingSet = new Set(mode === 'fading' ? fading.cells : []);
+    // Say why it's taking a while: the first time, streets are downloaded.
+    setTimeout(() => { if (planning === key) render(); }, SLOW_PLAN_MS + 50);
+    // Never leave the card waiting: give up after a while and offer to try again.
+    setTimeout(() => {
+      if (planning !== key) return;
+      planning = null;
+      planFailedKey = key;
+      planProblem = 'slow';
+      render();
+    }, GIVE_UP_MS);
     (async () => {
       let loops = [];
       try {
-        const graph = await window.ScoopStreets.graphNear(pos, minutes * R.WALK_M_PER_MIN * 0.5 + 300);
+        const graph = await window.ScoopStreets.graphNear(pos, minutes * R.WALK_M_PER_MIN * 0.5 + 150, { retry });
+        if (!graph) planProblem = window.ScoopStreets.problem || 'unreachable';
         if (graph && planning === key) {
           await new Promise((r) => setTimeout(r, 30)); // let the "planning" card paint first
           const st = fadingSet.size ? (c) => (fadingSet.has(c) ? 'cooling' : status(c)) : status;
           loops = R.suggestLoops(graph, pos, st, { minutes, seed: 1 + seedBump, tries: 300, hidden: (c) => kit.isHidden(c) });
+          if (!loops.length) planProblem = 'none';
         }
       } catch (err) {
         loops = [];
+        planProblem = 'unreachable';
       }
       if (planning !== key) return;
       planning = null;
       if (loops.length) {
         plan = { key, mode, minutes, start: pos, loops, idx: 0, version: historyVersion, seed: seedBump, fading: [...fadingSet] };
-        planFailedKey = null;
+        planProblem = null;
       } else {
         planFailedKey = key;
         if (plan && plan.mode === mode) plan = null;
@@ -228,6 +250,7 @@
       render();
     })();
   }
+  const planFailed = (kind) => !!planFailedKey && planFailedKey.startsWith(modeOf(kind) + '|');
 
   const planFor = (kind) => (plan && plan.mode === modeOf(kind) && plan.minutes === minutesFor(modeOf(kind)) ? plan : null);
   const loopOf = (kind) => { const p = planFor(kind); return p ? p.loops[p.idx] : null; };
@@ -401,6 +424,32 @@
     return h('div', { class: 'hs-wait', role: 'status' }, h('span', { class: 'hs-spin', 'aria-hidden': 'true' }), text);
   }
 
+  function planningText(what) {
+    return Date.now() - planStarted > SLOW_PLAN_MS
+      ? 'Downloading the streets around you. This happens once and can take up to a minute.'
+      : what;
+  }
+
+  const PROBLEMS = {
+    offline: "You're offline, and the streets around you aren't on this phone yet.",
+    unreachable: "The street map server didn't answer. It's free and sometimes busy.",
+    slow: 'The street map server is taking too long.',
+    none: 'No loop of that length fits the streets around you. Try a shorter one.',
+  };
+
+  function planFailCard() {
+    const tried = (window.ScoopStreets && window.ScoopStreets.tried) || [];
+    return [
+      h('b', { class: 'hs-title' }, "Couldn't plan a loop"),
+      h('p', { class: 'hs-sub' }, PROBLEMS[planProblem] || PROBLEMS.unreachable, ' Your walks record as usual.'),
+      // What each street server said, for a screenshot that explains itself.
+      planProblem === 'unreachable' && tried.length ? h('p', { class: 'hs-fine' }, tried.join(' · ')) : null,
+      h('div', { class: 'hs-actions' },
+        h('button', { type: 'button', class: 'hs-link', onclick: () => { planFailedKey = null; retryNext = true; render(); } },
+          icon('redo'), 'Try again')),
+    ];
+  }
+
   function loopCard() {
     const l = loopOf('loop');
     return h('div', { class: 'hs-card' },
@@ -410,7 +459,7 @@
         loopRows(l),
         gainBox(l),
         anotherRoute('loop'),
-      ] : waiting('Planning loops on the streets around you…'));
+      ] : planFailed('loop') ? planFailCard() : waiting(planningText('Planning loops on the streets around you…')));
   }
 
   function backCard() {
@@ -423,7 +472,7 @@
       eyebrow('you', null, 'Welcome back', closeBtn('back', endOfToday())),
       h('b', { class: 'hs-title' }, 'A short loop from right here'),
       h('p', { class: 'hs-sub' }, l ? `${Math.round(l.minutes)} minutes, ${(l.length / 1000).toFixed(1)} km${l.counts.new ? `, ${plural(l.counts.new, 'hex', 'hexes')} you've never walked` : ''}. ${kept}` : kept),
-      l ? anotherRoute('back', 'Other routes') : isPlanning('back') ? waiting('Planning a short loop…') : null);
+      l ? anotherRoute('back', 'Other routes') : isPlanning('back') ? waiting(planningText('Planning a short loop…')) : null);
   }
 
   function fadingCard(fading) {
@@ -437,7 +486,7 @@
         + (l && l.counts.cooling ? ` This ${Math.round(l.minutes)}-minute loop rewarms ${l.counts.cooling >= n ? (n === 1 ? 'it' : `all ${n}`) : l.counts.cooling}.` : '')),
       h('div', { class: 'hs-actions' },
         h('button', { type: 'button', class: 'hs-link', onclick: () => fitCard('fading', fading) }, icon('eye'), 'Show on the map'),
-        l ? null : isPlanning('fading') ? waiting('Planning a loop through them…') : null));
+        l ? null : isPlanning('fading') ? waiting(planningText('Planning a loop through them…')) : null));
   }
 
   function doneCard() {
@@ -582,13 +631,14 @@
     }
 
     const { kind, circle, fading } = pick();
-    if (kind === 'loop' || kind === 'back' || kind === 'fading') ensurePlan(kind, fading);
+    if (kind === 'loop' || kind === 'back' || kind === 'fading') ensurePlan(kind, fading, retryNext);
+    retryNext = false;
     let card = null;
     if (kind === 'circle') card = circleCard(circle);
     else if (kind === 'done') card = doneCard();
     else if (kind === 'fading') card = fadingCard(fading);
     else if (kind === 'back') card = backCard();
-    else if (here() && (loopOf('loop') || isPlanning('loop'))) card = loopCard();
+    else if (here() && (loopOf('loop') || isPlanning('loop') || planFailed('loop'))) card = loopCard();
 
     const on = !!card;
     document.body.classList.toggle('smart-on', on);

@@ -65,12 +65,38 @@
     return out;
   }
 
-  /** Overpass QL for the walkable streets in one tile key from streetTiles(). */
-  function overpassQuery(tile) {
-    const [s, w] = tile.split(',').map(Number);
-    const box = [s, w, s + TILE_DEG, w + TILE_DEG].map((v) => v.toFixed(2)).join(',');
+  /** The tile key a point falls in. */
+  function tileOf(lat, lng) {
+    const snap = (v) => (Math.floor(v / TILE_DEG + 1e-9) * TILE_DEG).toFixed(2);
+    return `${snap(lat)},${snap(lng)}`;
+  }
+
+  /**
+   * Overpass QL for the walkable streets in one or more tile keys from streetTiles(),
+   * as one request for the box around them all.
+   */
+  function overpassQuery(tiles) {
+    const list = (Array.isArray(tiles) ? tiles : [tiles]).map((t) => t.split(',').map(Number));
+    const s = Math.min(...list.map((t) => t[0])), w = Math.min(...list.map((t) => t[1]));
+    const n = Math.max(...list.map((t) => t[0])) + TILE_DEG, e = Math.max(...list.map((t) => t[1])) + TILE_DEG;
+    const box = [s, w, n, e].map((v) => v.toFixed(2)).join(',');
     const kinds = Object.keys(STREET_COST).join('|');
-    return `[out:json][timeout:60];way["highway"~"^(${kinds})$"]["foot"!~"^(no|private)$"]["access"!~"^(no|private)$"](${box});out geom;`;
+    return `[out:json][timeout:25];way["highway"~"^(${kinds})$"]["foot"!~"^(no|private)$"]["access"!~"^(no|private)$"](${box});out geom;`;
+  }
+
+  /**
+   * Overpass ways -> the tiles they touch, for keeping each tile on its own.
+   * Only the tiles in `keys` are returned, each with a list (empty if no street).
+   */
+  function waysByTile(elements, keys) {
+    const out = new Map(keys.map((k) => [k, []]));
+    for (const w of elements) {
+      if (w.type !== 'way' || !w.geometry) continue;
+      const touched = new Set();
+      for (const p of w.geometry) if (p) touched.add(tileOf(p.lat, p.lon));
+      for (const k of touched) if (out.has(k)) out.get(k).push(w);
+    }
+    return out;
   }
 
   // ---------- the street graph ----------
@@ -357,6 +383,6 @@
 
   return {
     WALK_M_PER_MIN, STREET_COST, VALUE, TILE_DEG,
-    cellStatus, streetTiles, overpassQuery, distance, buildGraph, nearestNode, reach, shortestPath, suggestLoops,
+    cellStatus, streetTiles, tileOf, overpassQuery, waysByTile, distance, buildGraph, nearestNode, reach, shortestPath, suggestLoops,
   };
 });
