@@ -9,6 +9,7 @@
  *
  *   const g = await ScoopStreets.graphNear({ lat, lng }, 1000);  // null if no streets could be had
  *   ScoopStreets.problem  // why the last try got nothing: 'offline' | 'unreachable' | null
+ *   ScoopStreets.tried    // what each server said last time: ['overpass-api.de: busy', …]
  */
 (() => {
   'use strict';
@@ -17,14 +18,16 @@
   if (!R || !window.h3) return;
 
   const cfg = window.SCOOP_CONFIG || {};
-  const SERVERS = [...new Set([
-    cfg.overpassUrl,
-    'https://overpass-api.de/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter',
-  ].filter(Boolean))];
+  const MAIN = 'https://overpass-api.de/api/interpreter';
+  // Asked at the same time; the first good answer wins. The main server allows only
+  // two queries at once per phone, and district lookups (areas.js) may hold them.
+  const FIRST = [...new Set([cfg.overpassUrl, MAIN, 'https://overpass.private.coffee/api/interpreter'].filter(Boolean))];
+  const BACKUP = ['https://overpass.kumi.systems/api/interpreter'];
   const FRESH_MS = 14 * 86400000;
   const KEEP_TILES = 24;
-  const TIMEOUT_MS = 25000;          // per server; Overpass is told 25 s too
+  const TIMEOUT_MS = 25000;          // per request; Overpass is told 25 s too
+  const BUDGET_MS = 65000;           // all tries together
+  const BUSY_WAIT_MS = 5000;         // after "too many requests", before asking the main server again
   const STORAGE_TIMEOUT_MS = 3000;   // a stuck IndexedDB never holds up a loop
   const RETRY_AFTER_MS = 5 * 60000;  // after every server failed, unless asked to retry
 
@@ -95,33 +98,69 @@
     geometry: nodes.map((_, i) => (g[2 * i] === null ? null : { lat: g[2 * i], lon: g[2 * i + 1] })),
   }));
 
-  /** All the streets in these tiles, in one request; null if no server answered. */
-  async function fetchTiles(keys) {
-    const body = 'data=' + encodeURIComponent(R.overpassQuery(keys));
-    for (const url of SERVERS) {
-      const ctl = typeof AbortController === 'function' ? new AbortController() : null;
-      const timer = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS) : null;
+  const host = (url) => { try { return new URL(url).host; } catch (e) { return url; } };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /** One Overpass request. Resolves with the elements; rejects with a short reason a person can read. */
+  async function ask(url, body, ms, aborts) {
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    if (ctl) aborts.push(ctl);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; if (ctl) ctl.abort(); }, ms);
+    try {
+      let res;
       try {
-        const res = await fetch(url, {
+        res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body,
           signal: ctl ? ctl.signal : undefined,
         });
-        if (!res.ok) throw new Error(`Overpass ${res.status}`);
-        const json = await res.json();
-        // Overpass reports its own timeouts inside a 200 answer.
-        if (!json || !Array.isArray(json.elements) || (json.remark && /timed out|runtime error/i.test(json.remark))) {
-          throw new Error('Overpass sent no streets');
-        }
-        return R.waysByTile(json.elements, keys);
       } catch (err) {
-        // Try the next server.
-      } finally {
-        clearTimeout(timer);
+        throw new Error(timedOut ? 'timed out' : 'no answer');
       }
+      if (res.status === 429) throw new Error('busy');
+      if (!res.ok) throw new Error(`error ${res.status}`);
+      let json;
+      try { json = await res.json(); } catch (err) { throw new Error(timedOut ? 'timed out' : 'bad answer'); }
+      // Overpass reports its own timeouts inside a 200 answer.
+      if (json && json.remark && /timed out|runtime error|out of memory/i.test(json.remark)) throw new Error('timed out on the server');
+      if (!json || !Array.isArray(json.elements)) throw new Error('bad answer');
+      return json.elements;
+    } finally {
+      clearTimeout(timer);
     }
-    return null;
+  }
+
+  /** All the streets in these tiles; null if no server answered. Each server's reply goes in api.tried. */
+  async function fetchTiles(keys) {
+    const body = 'data=' + encodeURIComponent(R.overpassQuery(keys));
+    const started = Date.now();
+    const left = () => BUDGET_MS - (Date.now() - started);
+    const tried = new Map();
+    api.tried = [];
+    const attempt = async (urls, ms) => {
+      const aborts = [];
+      try {
+        return await Promise.any(urls.map((u) => ask(u, body, ms, aborts).catch((err) => {
+          tried.set(host(u), err.message);
+          throw err;
+        })));
+      } catch (err) {
+        return null;
+      } finally {
+        for (const c of aborts) c.abort(); // the slower servers needn't keep working
+      }
+    };
+    let elements = await attempt(FIRST, Math.min(TIMEOUT_MS, left()));
+    // "Too many requests" clears once the phone's other queries finish: ask again.
+    for (let i = 0; !elements && i < 2 && tried.get(host(MAIN)) === 'busy' && left() > BUSY_WAIT_MS + 8000; i++) {
+      await sleep(BUSY_WAIT_MS);
+      elements = await attempt([MAIN], Math.min(TIMEOUT_MS, left()));
+    }
+    if (!elements && left() > 8000) elements = await attempt(BACKUP, Math.min(TIMEOUT_MS, left()));
+    api.tried = [...tried].map(([h, why]) => `${h}: ${why}`);
+    return elements ? R.waysByTile(elements, keys) : null;
   }
 
   // ---------- the graph ----------
@@ -129,7 +168,7 @@
   let failedAt = 0;
   let built = null; // { key, graph }
   let pending = null; // { key, promise }
-  const api = { graphNear, problem: null };
+  const api = { graphNear, problem: null, tried: [] };
 
   /**
    * The street graph covering `radius` metres around `p`, or null when no streets

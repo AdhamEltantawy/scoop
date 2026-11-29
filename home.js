@@ -39,7 +39,7 @@
   const FADE_NEAR_M = 1500;
   const REPLAN_AFTER_M = 150;
   const SLOW_PLAN_MS = 6000;
-  const GIVE_UP_MS = 70000;
+  const GIVE_UP_MS = 90000; // streets.js gives up within ~70 s; this is the backstop
   const REMIND_ID = 7999998;
   const LN = S.LocalNotifications;
 
@@ -438,9 +438,12 @@
   };
 
   function planFailCard() {
+    const tried = (window.ScoopStreets && window.ScoopStreets.tried) || [];
     return [
       h('b', { class: 'hs-title' }, "Couldn't plan a loop"),
       h('p', { class: 'hs-sub' }, PROBLEMS[planProblem] || PROBLEMS.unreachable, ' Your walks record as usual.'),
+      // What each street server said, for a screenshot that explains itself.
+      planProblem === 'unreachable' && tried.length ? h('p', { class: 'hs-fine' }, tried.join(' · ')) : null,
       h('div', { class: 'hs-actions' },
         h('button', { type: 'button', class: 'hs-link', onclick: () => { planFailedKey = null; retryNext = true; render(); } },
           icon('redo'), 'Try again')),

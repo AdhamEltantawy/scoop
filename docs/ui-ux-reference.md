@@ -1446,11 +1446,15 @@ Signed in and in a known district, the stats card at the top becomes two pills: 
 **Suggested loops** are planned on the phone (`routes-core.js`) from OpenStreetMap streets (`streets.js`):
 - Streets come from Overpass in fixed ~1 km tiles, so a request never names the spot you're on. The tiles that
   are missing are fetched in **one** request (a 20-minute loop needs up to 9 tiles), then kept on the phone for two
-  weeks (IndexedDB) and used when stale if Overpass can't be reached. Servers are tried in turn, 25 s each:
-  `SCOOP_CONFIG.overpassUrl` if set, then overpass-api.de, then overpass.kumi.systems.
+  weeks (IndexedDB) and used when stale if Overpass can't be reached. overpass-api.de and overpass.private.coffee
+  (and `SCOOP_CONFIG.overpassUrl` if set) are asked at the same time and the first good answer wins. The main server
+  allows two queries at once per phone, and the district lookups in `areas.js` can hold both, so a "busy" (429) answer
+  is retried twice after 5 s; overpass.kumi.systems is the last resort. All of it gives up within about 65 s.
 - While it waits the card says "Planning loops…", and after 6 s explains that streets are being downloaded. If no
   server answers (or after 70 s at most) it says why ("The street map server didn't answer", "You're offline…",
-  "No loop of that length fits…") with **Try again**, which asks the servers again straight away.
+  "No loop of that length fits…") with **Try again**, which asks the servers again straight away. Under it,
+  in small print, what each server said (`overpass-api.de: busy · overpass.private.coffee: no answer · …`), so a
+  screenshot explains the failure.
 - A few hundred loops are tried through two or three waypoints, each leg a shortest path that avoids streets already
   used; they're scored by the hexes they cross (cooling 3, never walked 2, grey 1.5, warm 0.3), less retraced streets
   and busy roads, and kept within 10% of the time picked. Hexes in privacy zones are never counted or shown.

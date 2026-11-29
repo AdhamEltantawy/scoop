@@ -934,6 +934,7 @@ body.smart-on:not(.walking) .leaflet-bottom.leaflet-left { bottom: calc(var(--ho
 .hs-km { font: 700 15px/1 var(--font-display); color: var(--muted); font-variant-numeric: tabular-nums; }
 .hs-head { display: flex; flex-direction: column; gap: 3px; }
 .hs-sub { margin: 0; font-size: 13.5px; line-height: 1.4; color: var(--muted); text-wrap: pretty; }
+.hs-fine { margin: 0; font-size: 11.5px; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
 .hs-rows { display: flex; flex-direction: column; gap: 5px; font-size: 14px; }
 .hs-row { display: flex; align-items: center; gap: 8px; }
 .hs-row .hs-icon { color: var(--accent); }
