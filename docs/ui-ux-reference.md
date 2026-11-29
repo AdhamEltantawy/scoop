@@ -1448,22 +1448,21 @@ Signed in and in a known district, the stats card at the top becomes two pills: 
 (●●○ 2 of 3 days; tap to change the aim: 2, 3, 4, 5 or 7). Signed out, the stats card stays.
 
 **Suggested loops** are planned on the phone (`routes-core.js`) from OpenStreetMap streets (`streets.js`):
-- Streets come from Overpass in fixed ~1 km tiles, so a request never names the spot you're on. The tiles that
-  are missing are fetched in **one** request (a 20-minute loop needs up to 9 tiles), then kept on the phone for two
-  weeks (IndexedDB) and used when stale if Overpass can't be reached. overpass-api.de and overpass.private.coffee
-  (and `SCOOP_CONFIG.overpassUrl` if set) are asked at the same time and the first good answer wins. The main server
-  allows two queries at once per phone, and the district lookups in `areas.js` can hold both, so a "busy" (429) answer
-  is retried twice after 5 s; overpass.kumi.systems is the last resort. All of it gives up within about 65 s.
-- While it waits the card says "Planning loops…", and after 6 s explains that streets are being downloaded. If no
-  server answers (or after 70 s at most) it says why ("The street map server didn't answer", "You're offline…",
-  "No loop of that length fits…") with **Try again**, which asks the servers again straight away. Under it,
-  in small print, what each server said (`overpass-api.de: busy · overpass.private.coffee: no answer · …`), so a
-  screenshot explains the failure.
+- Streets come in fixed ~1 km tiles, so a request never names the spot you're on. They come from **Scoop's own
+  street server** (`supabase/functions/streets`, table `street_tiles`), which keeps each area once for everyone for
+  30 days. A new area is fetched by the server from Overpass (three public servers raced, retried for up to two
+  minutes in the background); the phone keeps asking every 5 s for up to 80 s while it does. Only if Scoop's server
+  can't be reached at all does the phone ask the public Overpass servers itself.
+- Tiles are also kept on the phone for two weeks (IndexedDB) and used when stale if no server can be reached.
+- The areas where people had already walked were fetched ahead of time when the server went live.
 - A few hundred loops are tried through two or three waypoints, each leg a shortest path that avoids streets already
   used; they're scored by the hexes they cross (cooling 3, never walked 2, grey 1.5, warm 0.3), less retraced streets
   and busy roads, and kept within 10% of the time picked. Hexes in privacy zones are never counted or shown.
 - Trunk roads are included (Cairo's bridges are tagged that way) but cost more to walk; an island whose bridges
   are missing from the data still gets loops.
+- While it waits the card says "Planning loops…", and after 6 s explains that streets are being downloaded. If the
+  streets can't be had it says "Couldn't get the streets around you right now" with **Try again**, and tries again on
+  its own after 20 s, 45 s and 90 s.
 
 **Speed.** Measured with the CPU slowed 5× (about a mid-range phone) and a street server that takes 4 s:
 
@@ -1480,8 +1479,8 @@ Signed in and in a known district, the stats card at the top becomes two pills: 
   switching length is instant; one street graph then serves all three.
 - Streets are fetched for 0.42 of the loop's length plus 150 m (was 0.5): a 20-minute loop usually needs 4 tiles,
   not 9. Overpass is asked for `out geom qt`, its quickest output order.
-- What's left on a first open is the street server itself. A shared cache in Supabase (each area fetched once,
-  for everyone) would remove it for everyone but the first person in an area.
+- A first open in an area someone has walked before now takes about as long as a reopen: the streets come from
+  Scoop's server (about 1 s for a 20-minute area, ~210 KB compressed).
 
 Not done: no analytics yet, so whether the cards lead to more walks isn't measured (log "opened while idle" and
 "started a walk, from which card"). "Same time again?" works only in the Android app.

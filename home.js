@@ -88,6 +88,21 @@
   /** Why the last plan found nothing: 'offline' | 'unreachable' | 'slow' | 'none' */
   let planProblem = null;
   let retryNext = false;
+  /** Quiet retries after a failure: the street server keeps fetching, so it usually lands. */
+  const AUTO_RETRY_MS = [20000, 45000, 90000];
+  let autoRetries = 0;
+  let autoRetryAt = 0;
+  function retryLater(key) {
+    if (autoRetries >= AUTO_RETRY_MS.length || planProblem === 'none' || planProblem === 'offline') { autoRetryAt = 0; return; }
+    const wait = AUTO_RETRY_MS[autoRetries++];
+    autoRetryAt = Date.now() + wait;
+    setTimeout(() => {
+      if (planFailedKey !== key || S.walking()) return;
+      planFailedKey = null;
+      retryNext = true;
+      render();
+    }, wait);
+  }
   let historyVersion = 0;
   let seedBump = 0;
   /** The walk you just finished, for the done card. */
@@ -333,6 +348,7 @@
       planning = null;
       planFailedKey = key;
       planProblem = 'slow';
+      retryLater(key);
       render();
     }, GIVE_UP_MS);
     (async () => {
@@ -355,11 +371,14 @@
       if (loops.length) {
         plan = { key, mode, minutes, start: pos, loops, idx: 0, version: historyVersion, seed: seedBump, fading: [...cooling] };
         planProblem = null;
+        autoRetries = 0;
+        autoRetryAt = 0;
         if (seedBump === 0 && mode !== 'fading') saveLoops(mode, minutes, pos, loops);
         if (mode === 'loop') planAhead(pos);
       } else {
         planFailedKey = key;
         if (plan && plan.mode === mode) plan = null;
+        retryLater(key);
       }
       render();
     })();
@@ -581,20 +600,18 @@
 
   const PROBLEMS = {
     offline: "You're offline, and the streets around you aren't on this phone yet.",
-    unreachable: "The street map server didn't answer. It's free and sometimes busy.",
-    slow: 'The street map server is taking too long.',
+    unreachable: "Couldn't get the streets around you right now.",
+    slow: 'Getting the streets around you is taking longer than usual.',
     none: 'No loop of that length fits the streets around you. Try a shorter one.',
   };
 
   function planFailCard() {
-    const tried = (window.ScoopStreets && window.ScoopStreets.tried) || [];
     return [
       h('b', { class: 'hs-title' }, "Couldn't plan a loop"),
-      h('p', { class: 'hs-sub' }, PROBLEMS[planProblem] || PROBLEMS.unreachable, ' Your walks record as usual.'),
-      // What each street server said, for a screenshot that explains itself.
-      planProblem === 'unreachable' && tried.length ? h('p', { class: 'hs-fine' }, tried.join(' · ')) : null,
+      h('p', { class: 'hs-sub' }, PROBLEMS[planProblem] || PROBLEMS.unreachable,
+        autoRetryAt > Date.now() ? " We'll try again in a moment." : '', ' Your walks record as usual.'),
       h('div', { class: 'hs-actions' },
-        h('button', { type: 'button', class: 'hs-link', onclick: () => { planFailedKey = null; retryNext = true; render(); } },
+        h('button', { type: 'button', class: 'hs-link', onclick: () => { planFailedKey = null; retryNext = true; autoRetries = 0; render(); } },
           icon('redo'), 'Try again')),
     ];
   }
