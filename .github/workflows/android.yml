@@ -1,25 +1,46 @@
 name: Android APK
 
+# Every push to the default branch and every pull request builds the APK
+# (download it from the run's artifacts to try it). A release that testers are
+# offered is published only on purpose: Actions → Android APK → Run workflow,
+# on the default branch, with "Publish a release" ticked.
+
 on:
   push:
+    branches: [ccr-f19e264c-fkx0ad]
+    paths-ignore: ['**.md']
+  pull_request:
     paths-ignore: ['**.md']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a release (testers are offered it as an update)
+        type: boolean
+        default: true
+      notes:
+        description: What's new, for the release notes
+        type: string
+        default: ''
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: 21
@@ -51,21 +72,41 @@ jobs:
           ./gradlew assembleRelease -PversionCode=${{ github.run_number }} --no-daemon
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/scoop.apk"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: scoop-apk
           path: scoop.apk
 
-      # Publish to a GitHub Release so the APK can be downloaded straight
-      # from your phone's browser (Releases → latest → scoop.apk).
-      - name: Publish release
-        if: github.ref_name == github.event.repository.default_branch
-        uses: softprops/action-gh-release@v2
+  # Publish to a GitHub Release so the APK can be downloaded straight from a
+  # phone's browser (Releases → latest → scoop.apk). The app offers it as an update.
+  release:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: scoop-apk
+
+      - name: Release notes
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          {
+            if [ -n "$NOTES" ]; then printf '%s\n\n' "$NOTES"; fi
+            echo "Download **scoop.apk** below on your Android phone and open it to install."
+            echo
+            echo "SHA-256: \`$(sha256sum scoop.apk | cut -d' ' -f1)\`"
+            echo "Built from ${{ github.sha }}."
+          } > notes.md
+
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Scoop 1.0.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           make_latest: true
           files: scoop.apk
-          body: |
-            Download **scoop.apk** below on your Android phone and open it to install.
-            Built from ${{ github.sha }}.
+          body_path: notes.md

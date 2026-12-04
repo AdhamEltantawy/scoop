@@ -190,10 +190,17 @@ npm run test:db   # schema + row level security tests against a local Postgres 1
                   # (set PGURL to a superuser connection, default postgres:///postgres)
 ```
 
+GitHub Actions runs both, and checks that every script parses
+(`.github/workflows/test.yml`), before building an APK or deploying the web
+app. A failing test stops both.
+
 ## Android app
 
-Every push builds an installable APK with GitHub Actions
-(`.github/workflows/android.yml`) and publishes it as a GitHub Release.
+Every push to the default branch and every pull request builds an APK with
+GitHub Actions (`.github/workflows/android.yml`), downloadable from the run's
+artifacts. Testers only get a release when you publish one: *Actions → Android
+APK → Run workflow* on the default branch, with *Publish a release* ticked and
+what's new in *notes*. The release notes include the APK's SHA-256.
 
 **To install:** on your phone, open the repo's **Releases** page, download
 `scoop.apk` from the latest release and open it. The first time, Android asks
@@ -263,8 +270,8 @@ python3 -m http.server 8000
 ```
 
 **On your phone (Android or iPhone):** open
-<https://adhameltantawy.github.io/scoop/> and use *Add to Home Screen*. Every push
-redeploys it via `.github/workflows/pages.yml`. One-time setup: *Settings → Pages
+<https://adhameltantawy.github.io/scoop/> and use *Add to Home Screen*. Every push to
+the default branch redeploys it via `.github/workflows/pages.yml`, once the tests pass. One-time setup: *Settings → Pages
 → Source: GitHub Actions*.
 
 On iPhone, keep the app open with the screen on while walking: iOS stops giving
