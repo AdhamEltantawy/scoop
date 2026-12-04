@@ -645,7 +645,7 @@
     if (profile) onProfileReady();
     else reloadLandmarks(); // signed out: clear them
     if (dropped) toast('You were signed out. Sign in again to keep syncing · your map stays on this phone', 6000);
-    if (S.currentSheet() === 'signinSheet') {
+    if (S.currentSheet() === 'signinSheet' && !resetting) {
       if (profile) {
         S.closeSheet();
         toast(`Signed in as ${nameOf(profile)}`);
@@ -786,7 +786,8 @@
           [['signin', 'Sign in'], ['signup', 'Create account']], signInMode, (m) => { signInMode = m; renderSignIn(0); }),
         h('label', { class: 'field' }, 'Email', email),
         h('label', { class: 'field' }, 'Password', pw.el),
-        signup ? h('span', { class: 'card-note' }, `At least ${MIN_PASSWORD} characters.`) : null,
+        signup ? h('span', { class: 'card-note' }, `At least ${MIN_PASSWORD} characters.`)
+          : h('button', { class: 'link', type: 'button', onclick: () => renderReset(0) }, 'Forgot password?'),
       ];
       submit = async () => {
         signInEmail = email.value.trim();
@@ -847,6 +848,123 @@
     step === 0 ? h('span', { class: 'fine' }, 'Only hex ids, visit counts, visit times and walk totals are uploaded — never your GPS tracks. ' +
       'Hexes inside your privacy zones are never uploaded. Hexes you walked before signing in are added to your account.') : null,
     step === 1 ? h('button', { class: 'btn ghost', type: 'button', onclick: () => signOut() }, 'Use a different email') : null));
+    cta.disabled = !valid();
+  }
+
+  // While a reset is under way, signing in with the emailed code mustn't close the
+  // sheet before the new password is saved.
+  let resetting = false;
+
+  /** Forgot password: email → a code by email + a new password → signed in. */
+  function renderReset(stage) {
+    const cta = h('button', { class: 'btn', type: 'submit', disabled: true }, stage === 0 ? 'Email me a code' : 'Save password');
+    let content;
+    let valid;
+    let submit;
+
+    if (stage === 0) {
+      const email = h('input', {
+        class: 'input', type: 'email', placeholder: 'you@example.com', autocomplete: 'email', autocapitalize: 'none',
+        value: signInEmail, required: true,
+      });
+      valid = () => /^\S+@\S+\.\S+$/.test(email.value.trim());
+      email.addEventListener('input', () => { signInEmail = email.value.trim(); cta.disabled = !valid(); });
+      content = [
+        h('span', { class: 'body' }, 'We\'ll email you a code to set a new password.'),
+        h('label', { class: 'field' }, 'Email', email),
+      ];
+      submit = async () => {
+        signInEmail = email.value.trim();
+        try {
+          check(await sb.auth.resetPasswordForEmail(signInEmail));
+        } catch (err) {
+          throw authError(err);
+        }
+        renderReset(1);
+      };
+    } else {
+      const code = h('input', {
+        class: 'input code', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: '••••••••', maxlength: '10',
+        'aria-label': 'Code from the email',
+      });
+      const pw = passwordField('new-password');
+      // Supabase sends 6 to 10 digits, depending on the project's OTP length.
+      valid = () => /^\d{6,10}$/.test(code.value.trim()) && pw.input.value.length >= MIN_PASSWORD;
+      code.addEventListener('input', () => {
+        code.value = code.value.replace(/\D/g, '').slice(0, 10);
+        cta.disabled = !valid();
+      });
+      pw.input.addEventListener('input', () => { cta.disabled = !valid(); });
+      content = [
+        h('span', { class: 'body' }, 'If ', h('b', { style: 'color:var(--ink)' }, signInEmail),
+          ' has an account, a code is on its way. It can take a minute, and may land in spam.'),
+        code,
+        h('label', { class: 'field' }, 'New password', pw.el),
+        h('span', { class: 'card-note' }, `At least ${MIN_PASSWORD} characters.`),
+        h('button', {
+          class: 'link', type: 'button',
+          onclick: async () => {
+            try {
+              check(await sb.auth.resetPasswordForEmail(signInEmail));
+              toast('New code sent');
+            } catch (err) {
+              fail(authError(err));
+            }
+          },
+        }, 'Send a new code'),
+      ];
+      // A code works once: if saving the password fails after it, try again without it.
+      let verified = false;
+      submit = async () => {
+        resetting = true;
+        try {
+          if (!verified) {
+            try {
+              check(await sb.auth.verifyOtp({ email: signInEmail, token: code.value.trim(), type: 'recovery' }));
+            } catch (err) {
+              if (err.status === 429) throw authError(err);
+              throw new Error('That code didn\'t work. Check it, or send a new one');
+            }
+            verified = true;
+          }
+          try {
+            check(await sb.auth.updateUser({ password: pw.input.value }));
+          } catch (err) {
+            throw authError(err);
+          }
+        } finally {
+          resetting = false;
+        }
+        if (profile) {
+          S.closeSheet();
+          toast(`Password saved · signed in as ${nameOf(profile)}`);
+        } else {
+          toast('Password saved');
+          renderSignIn(1); // a profile still loading closes the sheet when it arrives
+        }
+      };
+      setTimeout(() => code.focus(), 360);
+    }
+
+    fill($('signinBody'), h('form', {
+      class: 'stack',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        if (!valid()) return;
+        cta.disabled = true;
+        try {
+          await submit();
+        } catch (err) {
+          fail(err);
+        } finally {
+          cta.disabled = !valid();
+        }
+      },
+    },
+    sheetHead('Reset password'),
+    content,
+    cta,
+    h('button', { class: 'btn ghost', type: 'button', onclick: () => { signInMode = 'signin'; renderSignIn(0); } }, 'Back to sign in')));
     cta.disabled = !valid();
   }
 

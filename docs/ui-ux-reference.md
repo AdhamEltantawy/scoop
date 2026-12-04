@@ -451,11 +451,15 @@ A 2-segment progress bar under the title.
 
 | Step | Title | Content | CTA |
 | --- | --- | --- | --- |
-| 1 | Sign in / Create account | Segmented control _Sign in · Create account_ · Email field · Password field with _Show/Hide_ · "At least 8 characters." (Create account only) · footnote on what's uploaded | Sign in / Create account |
+| 1 | Sign in / Create account | Segmented control _Sign in · Create account_ · Email field · Password field with _Show/Hide_ · "At least 8 characters." (Create account only) · _Forgot password?_ (Sign in only) · footnote on what's uploaded | Sign in / Create account |
 | 2 | Pick a name | Username (3–20, a–z 0–9 _) · Display name (optional, 40) · "Friends see your display name. Everyone else sees "Explorer", unless you make your profile public in Settings." · _Use a different email_ | Start exploring |
 
 The CTA stays disabled until the field is valid. Success toasts: "Signed in as
 Name" or "Welcome, Name".
+
+_Forgot password?_ opens **Reset password**: email → _Email me a code_, then the
+code from the email, a new password and _Save password_ (which also signs you
+in). _Send a new code_ and _Back to sign in_ links.
 
 ### 8.5 Friends (4 tabs)
 

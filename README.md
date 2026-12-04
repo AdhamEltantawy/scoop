@@ -173,10 +173,11 @@ enough). Until `config.js` is filled in, the app runs without them.
    `checkin-photos` storage bucket.
 3. *Authentication → Providers → Email*: keep email sign-in on and set the
    minimum password length to 8 (the app asks for the same). People sign in
-   with an email and a password. With *Confirm email* off, as Scoop runs now,
-   the project sends no email at all, and there is no password reset in the
-   app: set a new password for someone under *Authentication → Users*. Turn
-   *Confirm email* on, with your own SMTP sender, before a public launch.
+   with an email and a password. *Forgot password?* emails a code
+   (`resetPasswordForEmail`), so the project needs an SMTP sender under
+   *Authentication → Emails*, and the *Reset password* template must include
+   `{{ .Token }}`. Turn *Secure password change* off so *Settings → Password*
+   works without an email.
 4. Copy the project URL and the **anon** key from *Project Settings → API* into
    `config.js`. The anon key is public by design, because row level security
    decides what each user can do. Never put the `service_role` key in the app.
