@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon for notifications: Scoop's four hexes as a white silhouette
+     (Android draws small notification icons from the alpha channel only). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="472"
+    android:viewportHeight="472">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M236.0,29.0 L303.5,68.0 L303.5,146.0 L236.0,185.0 L168.5,146.0 L168.5,68.0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M161.0,158.9 L228.6,197.9 L228.6,275.9 L161.0,314.9 L93.5,275.9 L93.5,197.9 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M311.0,158.9 L378.5,197.9 L378.5,275.9 L311.0,314.9 L243.4,275.9 L243.4,197.9 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M236.0,288.8 L303.5,327.8 L303.5,405.8 L236.0,444.8 L168.5,405.8 L168.5,327.8 Z" />
+</vector>

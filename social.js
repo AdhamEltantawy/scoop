@@ -846,7 +846,8 @@
     content,
     cta,
     step === 0 ? h('span', { class: 'fine' }, 'Only hex ids, visit counts, visit times and walk totals are uploaded — never your GPS tracks. ' +
-      'Hexes inside your privacy zones are never uploaded. Hexes you walked before signing in are added to your account.') : null,
+      'Hexes inside your privacy zones are never uploaded. Hexes you walked before signing in are added to your account. ',
+      h('a', { href: 'https://adhameltantawy.github.io/scoop/privacy.html', target: '_blank', rel: 'noopener' }, 'Privacy notice')) : null,
     step === 1 ? h('button', { class: 'btn ghost', type: 'button', onclick: () => signOut() }, 'Use a different email') : null));
     cta.disabled = !valid();
   }

@@ -1086,8 +1086,8 @@ either way. There's no push service, so a phone that isn't open or recording a
 walk finds out the next time Scoop opens. Passes that only happen because your
 points faded aren't noted.
 
-The small notification icon is currently the colour launcher icon, which many
-phones show as a grey square (listed in the production plan).
+Every notification (walk recording, walk reminders, landmark alerts, the
+app's own alerts) uses `ic_stat_scoop`: the four hexes as a white silhouette.
 
 ---
 
@@ -1195,13 +1195,12 @@ design work.
 12. **No walk history list.** Past walks exist only as feed items (signed in) and
     trend bars.
 13. **No way to see landmarks zoomed out** (below 15) or to search for them.
-14. **Walks don't survive an app restart** (production plan 10.2). There's no UI
-    for "your walk was interrupted".
-15. **Sign-in has no terms/privacy link** and no CAPTCHA yet (production plan 3
-    and 13).
-16. **Tablet/desktop**: everything is a phone-width column; there's no wider
+14. **Sign-in has no terms of use** and no CAPTCHA yet (production plan 3
+    and 13). The privacy notice is linked from the sign-in footnote and from
+    *Settings → Privacy & data*.
+15. **Tablet/desktop**: everything is a phone-width column; there's no wider
     layout.
-17. **Localisation**: English UI only, despite the Cairo/Giza focus.
+16. **Localisation**: English UI only, despite the Cairo/Giza focus.
 
 ---
 
@@ -1395,7 +1394,6 @@ Live function bodies were checked against the repo and match (live stores them w
 15. **An admin UI for open challenges**, instead of SQL.
 16. **Last week's matchup result** ("Zamalek won the week") on the Challenges tab.
 17. **Delete the old friend-challenge tables** once you're sure nobody needs that data.
-18. **Fix `npm test` on Windows** (a quote-free glob or a small runner script).
 19. Revisit §19's remaining gaps. Several (errors only in toasts, no badge detail, no moderation) matter more
     now that strangers meet in circles: **reporting and blocking** should come before circles welcome guests
     widely.
