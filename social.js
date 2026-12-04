@@ -415,6 +415,7 @@
           lastPull = Date.now();
         } catch (err) {
           pullError = err;
+          if (navigator.onLine && !isAuthError(err)) window.scoopReportError('sync', err);
         }
       }
       if (Areas) await Areas.ready; // Scoop's own districts, before reading any tags
@@ -463,6 +464,7 @@
       checkRankPasses();
     } catch (err) {
       syncStatus = navigator.onLine ? `Sync failed: ${err.message}` : 'Offline · will sync when back online';
+      if (navigator.onLine && !isAuthError(err)) window.scoopReportError('sync', err);
     } finally {
       syncing = false;
       const status = $('syncStatus');

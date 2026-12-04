@@ -391,6 +391,11 @@ without notice.
 - Look at Supabase's reports and advisors weekly, and set up alerts once on
   Pro.
 
+_Built (December 2026, `20261204000000_client_errors.sql`, `errors.js`):_ the app
+can only call `report_error()`; 20 a day per device or account, 2,000 a day in
+all, and each call deletes reports older than 30 days (no `pg_cron` needed). The
+migration's header has the queries for reading them.
+
 ## Phase 4: before announcing
 
 ### 13. Privacy notice, terms, fonts (you + code, S–M)
