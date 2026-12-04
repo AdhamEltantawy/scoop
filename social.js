@@ -353,6 +353,7 @@
     const blob = await cards.toBlob(canvas);
     try {
       await shareFile(blob, `scoop-${new Date().toISOString().slice(0, 10)}.png`, 'My Scoop map');
+      S.emit('tried', { what: 'share' });
     } catch (err) {
       if (!cancelled(err)) fail(err);
     }
@@ -1005,7 +1006,7 @@
   document.addEventListener('scoop:me-open', async () => {
     fill($('meSignedOut'), profile ? null : h('div', { class: 'panel tint' },
       h('span', { class: 'panel-title' }, 'Walk with friends'),
-      h('span', { class: 'card-body' }, 'Sign in to compare maps, climb your district\'s ranks and race in challenges. Your map stays on this phone either way.'),
+      h('span', { class: 'card-body' }, 'Sign in to compare maps, climb your district\'s ranks and race in challenges.'),
       h('button', { class: 'btn md', onclick: openSignIn }, session ? 'Finish signing in' : 'Sign in')));
     fill($('meAreas'));
     fill($('mePlaces'));
@@ -1188,6 +1189,14 @@
     renderSocial();
     S.openSheet('socialSheet');
   });
+
+  /** The Friends sheet on one tab (Explore Scoop's "Show me"). */
+  function openSocialTab(t) {
+    if (!profile) return openSignIn();
+    if (TABS.some(([k]) => k === t)) { tab = t; saveJSON(TAB_KEY, tab); }
+    renderSocial();
+    S.openSheet('socialSheet');
+  }
 
   /** Back from reporting or blocking someone: the Friends sheet as you left it. */
   const backToSocial = () => S.openSheet('socialSheet');
@@ -1773,6 +1782,7 @@
     overlay = { friend, cells: await fetchAllCells(friend.id) };
     S.closeSheet();
     S.render();
+    S.emit('tried', { what: 'compare' });
   }
 
   async function clearFriendOverlay() {
@@ -1919,6 +1929,7 @@
       h('b', {}, `${Math.round(r.heat * 100)}% warm`), h('br'),
       `${r.explorers} explorer${r.explorers === 1 ? '' : 's'}`,
       r.first_username ? h('span', {}, h('br'), `First here: ${r.first_username}`) : null)).openOn(map);
+    S.emit('tried', { what: 'community' });
   });
 
   document.addEventListener('scoop:render', (e) => {
@@ -3398,63 +3409,10 @@
     };
   }
 
-  async function openFirsts() {
-    S.openSheet('firstsSheet');
-    if (!firstsCache) fill($('firstsBody'), h('span', { class: 'fine' }, 'Loading…'));
-    else renderFirsts(firstsCache);
-    const pos = S.position();
-    await Promise.all([loadFirsts(), pos ? loadPulse(pos.latlng) : null]);
-    if (S.currentSheet() === 'firstsSheet') renderFirsts(firstsCache);
+  /** The firsts live in Explore Scoop now (explore.js): open it at the neighbourhood. */
+  function openFirsts() {
+    if (window.scoopExplore) window.scoopExplore.open('hood');
   }
-
-  function renderFirsts(s) {
-    const name = hoodName();
-    const done = core.firstsDone(s);
-    const next = core.nextFirst(s);
-    const items = firstItems(s, name);
-    const p = pulse && pulse.district === hood.id ? pulse : null;
-    const stats = p ? [
-      `${Number(p.explorers).toLocaleString()} explorer${Number(p.explorers) === 1 ? '' : 's'}`,
-      `${Number(p.landmarks).toLocaleString()} landmark${Number(p.landmarks) === 1 ? '' : 's'}`,
-      Number(p.cafes) ? `${p.cafes} café${Number(p.cafes) === 1 ? '' : 's'}` : null,
-    ].filter(Boolean).join(' · ') : null;
-    fill($('firstsBody'), h('div', { class: 'stack' },
-      h('div', { class: 'sheet-head' },
-        h('div', { class: 'hood-head' },
-          h('span', { class: 'hood-hex', 'aria-hidden': 'true' }),
-          h('div', {},
-            h('span', { class: 'title', dir: 'auto' }, next ? `Your first week in ${name || 'the neighbourhood'}` : `You're a ${name || 'neighbourhood'} local`),
-            stats ? h('span', { class: 'sub' }, stats) : null)),
-        h('button', { class: 'icon-btn sm', 'data-close': true, 'aria-label': 'Close' }, '✕')),
-      h('div', { class: 'firsts-progress' },
-        h('div', { class: 'top' }, h('b', {}, `${done} of ${core.FIRSTS.length} neighbourhood firsts`), h('span', {}, next ? 'Become a local' : 'Local ✓')),
-        h('div', { class: 'progress-steps', 'aria-hidden': 'true' }, core.FIRSTS.map((k) => h('span', { class: s[k] ? 'on' : '' })))),
-      h('div', { class: 'firsts' }, core.FIRSTS.map((k) => {
-        const it = items[k];
-        if (s[k]) {
-          return h('div', { class: 'first done', 'aria-label': `${it.t}: done` }, h('span', { class: 'mark', 'aria-hidden': 'true' }, '✓'),
-            h('div', {}, h('b', { dir: 'auto' }, it.t)));
-        }
-        const isNext = k === next;
-        return h('button', { type: 'button', class: isNext ? 'first next' : 'first', onclick: it.act },
-          h('span', { class: 'mark', 'aria-hidden': 'true' }, isNext ? '?' : h('i')),
-          h('div', {}, h('b', { dir: 'auto' }, it.t), h('small', { dir: 'auto' }, it.m)),
-          isNext ? h('span', { class: 'go' }, 'Go ›') : null);
-      })),
-      h('span', { class: 'fine' }, 'No deadline. Firsts stay open as long as you like.')));
-  }
-
-  /** In Me, until you're a local. */
-  document.addEventListener('scoop:me-open', async () => {
-    const s = await loadFirsts();
-    const name = hoodName();
-    const next = core.nextFirst(s);
-    fill($('meFirsts'), next ? h('div', { class: 'list-card' },
-      h('button', { class: 'list-row', onclick: openFirsts },
-        h('span', { dir: 'auto' }, `Your first week in ${name || 'the neighbourhood'}`),
-        h('span', { class: 'row-val accent' }, `${core.firstsDone(s)} of ${core.FIRSTS.length} firsts`),
-        h('span', { class: 'chev' }, '›'))) : null);
-  });
 
   // After a walk: the firsts it (or anything since) completed, and the local moment if it waited for the walk to end.
   document.addEventListener('scoop:summary', async () => {
@@ -3499,6 +3457,9 @@
     uid, get profile() { return profile; }, get session() { return session; },
     openSignIn, hereCell, isHidden: (cell) => isHidden(cell), loadFriends, renewal,
     hood: () => hood, place: () => place, hoodName, districtOf, openFirsts, forgetFirsts: () => { firstsCache = null; }, loadFirsts,
+    // Explore Scoop (explore.js): what each first's "Show me" does, the Friends tabs, the community layer, zones.
+    firstActions: () => firstItems(firstsCache || {}, hoodName()), firstsNow: () => firstsCache, openSocialTab, loadFriends,
+    get communityOn() { return communityOn; }, zoneCount: () => zones.length,
     get homes() { return homes; },
     // Everyone's warmth layer (Settings, and the home panel's district tab).
     // Older home.js (still cached after an update) calls this per tab: it is

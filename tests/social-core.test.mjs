@@ -588,3 +588,77 @@ test('the home card: circle today, then just walked, fading, welcome back, else 
   assert.equal(core.pickHomeCard({ now, lastWalkStart: null }), 'loop');
   assert.equal(core.pickHomeCard({ ...base, justWalked: { end: now - 60000 }, dismissed: new Set([`done:${now - 60000}`]) }), 'loop');
 });
+
+test('calendar days between two times', () => {
+  const at = (d, h) => new Date(2026, 11, d, h).getTime();
+  assert.equal(core.daysBetween(at(4, 1), at(4, 23)), 0);
+  assert.equal(core.daysBetween(at(4, 23), at(5, 1)), 1, 'a couple of hours, but the next day');
+  assert.equal(core.daysBetween(at(5, 9), at(4, 9)), -1);
+  assert.equal(core.daysBetween(new Date(2026, 11, 31, 20).getTime(), new Date(2027, 0, 2, 8).getTime()), 2, 'across a new year');
+});
+
+test('first walk times: now, later today, tomorrow morning, the weekend', () => {
+  const t = (ms) => { const d = new Date(ms); return [d.getDate(), d.getHours(), d.getMinutes()]; };
+  // Friday 4 December 2026, 10:00.
+  let now = new Date(2026, 11, 4, 10).getTime();
+  let got = core.firstWalkTimes(now);
+  assert.deepEqual(got.map((o) => o.id), ['now', 'today', 'tomorrow', 'weekend']);
+  assert.equal(got[0].at, now);
+  assert.deepEqual(t(got[1].at), [4, 18, 0], '6 pm today');
+  assert.deepEqual(t(got[2].at), [5, 8, 0], '8 am tomorrow');
+  assert.deepEqual(t(got[3].at), [12, 9, 0], 'Saturday is tomorrow, so the one after');
+  assert.equal(got[3].next, true);
+  // Wednesday 2 December, 17:10: 6 pm is too close, so about two hours on, on the half hour.
+  now = new Date(2026, 11, 2, 17, 10).getTime();
+  got = core.firstWalkTimes(now);
+  assert.deepEqual(t(got[1].at), [2, 19, 30]);
+  assert.deepEqual(t(got[3].at), [5, 9, 0], 'this Saturday');
+  assert.equal(got[3].next, false);
+  // Late in the evening: tomorrow evening instead.
+  now = new Date(2026, 11, 2, 20, 0).getTime();
+  got = core.firstWalkTimes(now);
+  assert.equal(got[1].id, 'evening');
+  assert.deepEqual(t(got[1].at), [3, 18, 0]);
+  // From Saturday, next Saturday.
+  got = core.firstWalkTimes(new Date(2026, 11, 5, 9).getTime());
+  assert.deepEqual(t(got[3].at), [12, 9, 0]);
+  assert.equal(got[3].next, true);
+});
+
+test('a calendar file for the first walk', () => {
+  const start = Date.UTC(2026, 11, 5, 6, 0);
+  const ics = core.calendarEvent({
+    start, minutes: 15, title: 'Walk with Scoop', uid: 'x@scoop', stamp: Date.UTC(2026, 11, 4, 10),
+    description: 'A 15-minute loop from your door; open Scoop, then tap Start this loop. It lights up every street on the way.',
+  });
+  const lines = ics.split('\r\n');
+  assert.equal(lines[0], 'BEGIN:VCALENDAR');
+  assert.ok(lines.includes('DTSTART:20261205T060000Z'));
+  assert.ok(lines.includes('DTEND:20261205T061500Z'));
+  assert.ok(lines.includes('SUMMARY:Walk with Scoop'));
+  assert.ok(lines.includes('TRIGGER:PT0M'), 'an alert when it starts');
+  assert.ok(ics.replace(/\r\n /g, '').includes('door\\; open'), 'semicolons escaped');
+  assert.ok(lines.every((l) => l.length <= 75), 'long lines folded');
+  assert.ok(lines.some((l) => l.startsWith(' ')), 'the description was folded');
+  assert.ok(ics.endsWith('END:VCALENDAR\r\n'));
+});
+
+test('tips: one a day, Later waits longer each time', () => {
+  const now = new Date(2026, 11, 4, 18).getTime();
+  const tips = ['left', 'share', 'zone'];
+  assert.equal(core.pickTip(tips, {}, now), 'left');
+  assert.equal(core.pickTip(tips, { off: true }, now), null, 'turned off in Settings');
+  assert.equal(core.pickTip(tips, { lastShown: now - 3600000 }, now), null, 'one a day');
+  assert.equal(core.pickTip(tips, { lastShown: now - DAY }, now), 'left', 'a new day');
+  assert.equal(core.pickTip([], {}, now), null);
+  let s = core.tipLater({}, 'left', now);
+  assert.equal(core.pickTip(tips, s, now), null, 'nothing else today');
+  assert.equal(core.pickTip(tips, s, now + DAY), 'left', 'back the next day');
+  s = core.tipLater(s, 'left', now + DAY);
+  assert.equal(core.pickTip(tips, s, now + 2 * DAY), 'share', 'the next tip while the first waits');
+  assert.equal(core.pickTip(tips, s, now + 4 * DAY), 'left', 'three days after the second Later');
+  s = core.tipLater(core.tipLater(s, 'left', now + 4 * DAY), 'left', now + 11 * DAY);
+  assert.equal(s.laters.left, 4);
+  assert.equal(core.pickTip(['left'], s, now + 17 * DAY), null, 'a week at most');
+  assert.equal(core.pickTip(['left'], s, now + 18 * DAY), 'left');
+});

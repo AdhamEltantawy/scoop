@@ -17,7 +17,13 @@
  *
  * Signed in and in a known district, two pills replace the stats card at the
  * top: this week's district matchup and your own walking days. Signed out, the
- * stats card stays and the bottom card still works from what's on this phone.
+ * stats card stays, your walking days sit under it, and the bottom card still
+ * works from what's on this phone.
+ *
+ * Before the first walk (an empty map) the card is a first loop: 15 minutes,
+ * every street new. After it, the next loop says it picks up from there.
+ * The first walk's summary asks for a weekly aim and a time for the next walk;
+ * the first open's plan (onboard.js) sets that time through window.scoopHome.
  */
 (() => {
   'use strict';
@@ -71,6 +77,7 @@
     free: '<path d="M13 4a1.6 1.6 0 110 .01M10 21l2-6 3 3v3M9.5 11l2.5-3 2.5 2.5L17 11M12 8l-1.5 7"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0113 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+    hexfill: '<path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5z" fill="currentColor" stroke="none"/>',
   };
   function icon(name) {
     const span = document.createElement('span');
@@ -125,7 +132,17 @@
   const fitted = new Set();
 
   const circles = () => (window.scoopCircles ? window.scoopCircles.circles : []);
-  const minutesPref = () => (MINUTES.includes(load(KEY.minutes, 20)) ? load(KEY.minutes, 20) : 20);
+  /** Loop length: what you picked, else 15 minutes for your first two walks and 20 after. */
+  const minutesPref = () => {
+    const fallback = S.walks.length < 2 ? 15 : 20;
+    const m = load(KEY.minutes, fallback);
+    return MINUTES.includes(m) ? m : fallback;
+  };
+  /** Walking days a week you aim for: 2 unless you picked another. A weekly aim, not a streak. */
+  const aimPref = () => (AIMS.includes(load(KEY.aim, 2)) ? load(KEY.aim, 2) : 2);
+  /** The map's home phases: nothing walked yet, or walked and not walking now. */
+  const atHome = () => (document.body.dataset.phase === 'idle' || document.body.dataset.phase === 'empty') && !S.walking();
+  const firstTime = () => !S.walks.length && !S.visited.size;
 
   function dismissed() {
     const all = load(KEY.dismissed, {});
@@ -541,43 +558,90 @@
     fitTo(pts);
   }
 
-  // ---------- reminders after a walk (Android app) ----------
+  // ---------- the walk you planned: one reminder (Android app) or a calendar event (web) ----------
 
-  async function setReminder(at, label) {
-    if (!LN) return;
+  /** What the reminder says: a first loop from your door, or one next to your last walk. */
+  function reminderBody(at, first) {
+    const last = S.walks[S.walks.length - 1];
+    if (first || !last) return 'A 15-minute loop from your door is ready.';
+    const when = core.daysBetween(last.start, at) === 1 ? 'yesterday’s' : 'your last walk’s';
+    return `A ${minutesPref()}-minute loop that starts next to ${when} hexes is ready.`;
+  }
+
+  /** One reminder at `at`, replacing any other. Resolves true once it's set. */
+  async function setReminder(at, label, { first = false } = {}) {
+    if (!LN) return false;
+    let ok = false;
     try {
       let perm = await LN.checkPermissions();
       if (perm.display !== 'granted') perm = await LN.requestPermissions();
       if (perm.display !== 'granted') {
         S.toast('Allow notifications for Scoop in Android settings to get reminders', 4000);
-        return;
+        return false;
       }
-      const where = warmth ? warmth.district.name : null;
       await LN.schedule({ notifications: [{
-        id: REMIND_ID, title: 'Time for a walk?',
-        body: where ? `${where} could use a walk. Tap to start.` : 'Same time as your last walk. Tap to start.',
-        schedule: { at: new Date(at), allowWhileIdle: true }, extra: { kind: 'walk-remind' },
+        id: REMIND_ID, title: 'Your walk, as planned', body: reminderBody(at, first),
+        schedule: { at: new Date(at), allowWhileIdle: true }, actionTypeId: 'walk-plan', extra: { kind: 'walk-remind' },
       }] });
       save(KEY.remind, { at, label });
       S.toast(`Reminder set · ${label}`);
+      ok = true;
     } catch (err) {
       S.toast("Couldn't set the reminder");
     }
     render();
+    return ok;
   }
   async function clearReminder() {
     save(KEY.remind, null);
     if (LN) await LN.cancel({ notifications: [{ id: REMIND_ID }] }).catch(() => {});
     render();
   }
+  const liveReminder = () => { const r = load(KEY.remind, null); return r && r.at > Date.now() ? r : null; };
+
+  /** Web: the walk as a calendar event, made on the phone and opened by your calendar. Nothing is sent to Scoop. */
+  function addToCalendar(at, { first = false } = {}) {
+    const minutes = first ? 15 : minutesPref();
+    const ics = core.calendarEvent({
+      start: at, minutes, title: 'Walk with Scoop', url: kit.PUBLIC_URL, uid: `walk-${at}@scoop`,
+      description: first ? 'A 15-minute loop from your door. Open Scoop and tap Start this loop.'
+        : `A ${minutes}-minute loop next to your last walk. Open Scoop and tap Start this loop.`,
+    });
+    const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+    const a = h('a', { href: url, download: 'scoop-walk.ics', hidden: true });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    S.toast('Open scoop-walk.ics to add it to your calendar', 4500);
+    return true;
+  }
+
   if (LN) {
+    LN.registerActionTypes({
+      types: [{ id: 'walk-plan', actions: [{ id: 'start', title: 'Start walk' }, { id: 'later', title: 'Not today' }] }],
+    }).catch(() => {});
     LN.addListener('localNotificationActionPerformed', (e) => {
       const x = (e.notification && e.notification.extra) || {};
       if (x.kind !== 'walk-remind') return;
       save(KEY.remind, null);
-      if (!S.walking()) S.startWalk();
+      // "Start walk" starts one; a tap opens the map with the loop on the card; "Not today" leaves it.
+      if (e.actionId === 'start' && !S.walking()) S.startWalk();
+      else render();
     }).catch(() => {});
   }
+
+  // Settings: the walk you planned, and cancelling it.
+  document.addEventListener('scoop:settings-open', () => {
+    const box = $('settingsRemind');
+    if (!box) return;
+    const live = LN ? liveReminder() : null;
+    fill(box, live ? h('div', { class: 'list-card' },
+      h('button', {
+        type: 'button', class: 'list-row',
+        onclick: async () => { await clearReminder(); S.toast('Reminder cancelled'); fill(box); },
+      }, h('span', { dir: 'auto' }, `Walk reminder · ${live.label}`), h('span', { class: 'row-val accent' }, 'Cancel'))) : null);
+  });
 
   // ---------- the cards ----------
 
@@ -685,16 +749,50 @@
     ];
   }
 
+  /**
+   * After one walk, a loop that runs next to it: "Picks up from yesterday". Null when the
+   * loop doesn't touch your hexes or has nothing new on it, so the usual card says it plainly.
+   */
+  function pickUpLine(l) {
+    if (S.walks.length !== 1 || !l || !l.counts.new) return null;
+    if (!l.cells.some((c) => h3.gridDisk(c, 1).some((n) => S.visited.has(n)))) return null;
+    return core.daysBetween(S.walks[0].start, Date.now()) === 1 ? 'Picks up from yesterday' : 'Picks up from your first walk';
+  }
+
   function loopCard() {
     const l = loopOf('loop');
+    const pickUp = pickUpLine(l);
+    const mark = l && pickUp ? landmarkRow(l) : null;
     return h('div', { class: 'hs-card' },
-      eyebrow('you', 'route', 'Suggested for you', minutesSeg()),
+      pickUp ? eyebrow('ember', 'hexfill', pickUp, minutesSeg()) : eyebrow('you', 'route', 'Suggested for you', minutesSeg()),
       l ? [
-        h('div', { class: 'hs-title-row' }, h('b', { class: 'hs-title' }, `${Math.round(l.minutes)}-minute loop`), h('span', { class: 'hs-km' }, `${(l.length / 1000).toFixed(1)} km`)),
-        loopRows(l),
+        h('div', { class: 'hs-title-row' },
+          h('b', { class: 'hs-title' }, pickUp ? 'Next to your first walk' : `${Math.round(l.minutes)}-minute loop`),
+          h('span', { class: 'hs-km' }, `${(l.length / 1000).toFixed(1)} km`)),
+        pickUp
+          ? [h('p', { class: 'hs-sub' }, `${plural(l.counts.new, 'hex', 'hexes')} you've never walked, all within ${Math.ceil(l.minutes / 10) * 5} minutes of here.`),
+            mark ? h('div', { class: 'hs-rows' }, mark) : null]
+          : loopRows(l),
         gainBox(l),
         h('div', { class: 'hs-actions spread' }, anotherRoute('loop'), ownWay()),
       ] : planFailed('loop') ? planFailCard() : waiting(planningText('Planning loops on the streets around you…')));
+  }
+
+  /** Before the first walk: a short loop from here, so nobody has to decide where to go. */
+  function firstLoopCard() {
+    const l = loopOf('loop');
+    const m = minutesPref();
+    const failed = !l && planFailed('loop');
+    return h('div', { class: 'hs-card first-loop' },
+      eyebrow('ember', 'hexfill', 'Your first loop'),
+      l ? [
+        h('div', { class: 'hs-title-row' }, h('b', { class: 'hs-title' }, `${m} minutes from here`), h('span', { class: 'hs-km' }, `${(l.length / 1000).toFixed(1)} km`)),
+        h('p', { class: 'hs-sub' }, 'Every street on it is new to your map. No need to follow it exactly: any walk counts.'),
+      ] : failed ? planFailCard() : waiting(planningText(`Planning a ${m}-minute loop on the streets around you…`)),
+      // The lengths stay while a new one is planned or if it fails, so a change of mind is one tap.
+      S.segmented(h('div', { class: 'seg tall', 'aria-label': 'Loop length' }), MINUTES.map((x) => [x, `${x} min`]), m,
+        (x) => { save(KEY.minutes, x); seedBump = 0; fitted.delete('loop'); render(); }),
+      h('button', { type: 'button', class: 'btn outline', onclick: () => { freeWalk = true; S.startWalk(); } }, 'Walk my own way'));
   }
 
   function backCard() {
@@ -796,6 +894,69 @@
         inIt ? null : h('button', { type: 'button', class: 'btn sm ghost', onclick: () => rsvp(c, 'out') }, "Can't make it")));
   }
 
+  // ---------- the first walk saved: a weekly aim, and the next walk ----------
+
+  /** Your walking days this week as dots: filled for days walked, out of your aim. */
+  function weekDots(days, aim) {
+    return h('span', { class: 'hs-week', 'aria-hidden': 'true' }, Array.from({ length: aim }, (_, i) => h('i', { class: i < days ? 'on' : '' })));
+  }
+
+  /** Tomorrow and the day after, at the time the walk started: "Tomorrow, 8:00", "Thursday, 8:00". */
+  function nextTimes(w) {
+    const start = new Date(w.start);
+    const at = (days) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(start.getHours(), start.getMinutes(), 0, 0); return d.getTime(); };
+    return [
+      { at: at(1), label: `Tomorrow, ${time(at(1))}` },
+      { at: at(2), label: `${new Date(at(2)).toLocaleDateString([], { weekday: 'long' })}, ${time(at(2))}` },
+    ];
+  }
+
+  let calendarPicked = null; // web: the time you added to your calendar, this session
+  function renderSummaryPlan(box, w) {
+    const aim = aimPref();
+    const days = core.weekWalkDays(S.walks.map((x) => x.start), Date.now());
+    const dotsBox = h('span', { 'aria-hidden': 'true' }, weekDots(days, aim));
+    const aimLine = h('span', { class: 'sr-only' }, `${days} of ${aim} days this week`);
+    const live = LN ? liveReminder() : null;
+    const times = nextTimes(w);
+    const chosen = LN ? (live ? live.at : null) : calendarPicked;
+    const isOn = (t) => chosen !== null && Math.abs(chosen - t.at) < 60000;
+    const pickTime = async (t) => {
+      if (LN) { if (isOn(t)) await clearReminder(); else await setReminder(t.at, t.label); }
+      else if (addToCalendar(t.at)) calendarPicked = t.at;
+      renderSummaryPlan(box, w);
+    };
+    const notNow = async () => {
+      if (LN && live) await clearReminder();
+      calendarPicked = null;
+      box.dataset.declined = '1';
+      renderSummaryPlan(box, w);
+    };
+    fill(box, h('div', { class: 'sum-plan' },
+      h('div', { class: 'sum-plan-block' },
+        h('div', { class: 'sum-plan-head' }, h('h2', {}, 'How many days a week?'), dotsBox, aimLine),
+        S.segmented(h('div', { class: 'seg', 'aria-label': 'Walking days a week' }), AIMS.map((n) => [n, `${n} days`]), aim, (n) => {
+          save(KEY.aim, n);
+          fill(dotsBox, weekDots(days, n));
+          aimLine.textContent = `${days} of ${n} days this week`;
+          render();
+        }),
+        h('span', { class: 'fine' }, 'A weekly aim, not a streak. Miss a day and nothing is lost.')),
+      h('div', { class: 'sum-plan-block' },
+        h('h2', {}, 'Same time tomorrow?'),
+        h('div', { class: 'hs-chips' },
+          times.map((t) => h('button', { type: 'button', class: 'hs-chip', 'aria-pressed': String(isOn(t)), onclick: () => pickTime(t) },
+            isOn(t) ? icon('check') : null, t.label)),
+          h('button', { type: 'button', class: 'hs-chip', 'aria-pressed': String(chosen === null && box.dataset.declined === '1'), onclick: notNow }, 'Not now')),
+        h('span', { class: 'fine' }, LN ? 'One reminder on this phone, nothing more.' : 'Adds it to your calendar. Nothing is sent to Scoop.'))));
+  }
+
+  document.addEventListener('scoop:summary', (e) => {
+    if (!e.detail || !e.detail.first) return;
+    const box = $('summaryPlan');
+    if (box) renderSummaryPlan(box, e.detail.walk);
+  });
+
   // ---------- top pills ----------
 
   function pills() {
@@ -812,9 +973,15 @@
           h('span', { class: 'hs-dot ember' }), h('span', { class: 'nm', dir: 'auto' }, name), h('b', { class: 'us' }, `${pct}%`),
           h('span', {}, `· goal ${core.WARMTH_GOAL}%`)));
     }
-    const aim = AIMS.includes(load(KEY.aim, 3)) ? load(KEY.aim, 3) : 3;
+    out.push(weekPill(false));
+    return h('div', { class: 'hs-pills' }, out);
+  }
+
+  /** Your walking days this week against your aim; a tap changes the aim. */
+  function weekPill(long) {
+    const aim = aimPref();
     const days = core.weekWalkDays(S.walks.map((w) => w.start), Date.now());
-    out.push(h('button', {
+    return h('button', {
       type: 'button', class: 'hs-pill week',
       'aria-label': `You walked ${days} of your ${aim} days this week. Tap to change your aim.`,
       onclick: () => {
@@ -823,9 +990,7 @@
         S.toast(`Aim: ${next} walking days a week`);
         render();
       },
-    }, h('span', { class: 'hs-week' }, Array.from({ length: aim }, (_, i) => h('i', { class: i < days ? 'on' : '' }))),
-    `${days} of ${aim} days`));
-    return h('div', { class: 'hs-pills' }, out);
+    }, weekDots(days, aim), long ? `${days} of ${aim} days this week` : `${days} of ${aim} days`);
   }
 
   // ---------- Start walk's caption ----------
@@ -851,13 +1016,24 @@
     const panel = $('homePanel');
     const sheet = $('homeSheet');
     if (!panel || !sheet) return;
-    const idle = document.body.dataset.phase === 'idle' && !S.walking();
+    const idle = atHome();
 
     // Top: pills in place of the stats card, signed in and in a known district.
     const pillsOn = !!(warmth && kit.profile);
     document.body.classList.toggle('home-on', pillsOn);
     if (pillsOn) fill(panel, pills());
     else fill(panel);
+    // Otherwise your walking days sit under the stats card, once you've walked (signed out too).
+    const week = $('weekFloat');
+    const weekOn = !pillsOn && S.walks.length > 0 && document.body.dataset.phase === 'idle' && !S.walking();
+    document.body.classList.toggle('week-on', weekOn);
+    if (week) {
+      week.hidden = !weekOn;
+      const pill = weekOn ? weekPill(true) : null;
+      // Only when it changes: the stats card is a live region.
+      if (!pill) fill(week);
+      else if (week.textContent !== pill.textContent || !week.firstChild) fill(week, pill);
+    }
 
     if (!idle) {
       document.body.classList.remove('smart-on');
@@ -876,7 +1052,7 @@
     else if (kind === 'done') card = doneCard();
     else if (kind === 'fading') card = fadingCard(fading);
     else if (kind === 'back') card = backCard();
-    else if (here() && (loopOf('loop') || isPlanning('loop') || planFailed('loop'))) card = loopCard();
+    else if (here() && (loopOf('loop') || isPlanning('loop') || planFailed('loop'))) card = firstTime() ? firstLoopCard() : loopCard();
 
     const on = !!card;
     document.body.classList.toggle('smart-on', on);
@@ -981,7 +1157,7 @@
   document.addEventListener('scoop:hood', () => loadWarmth(false));
   document.addEventListener('scoop:render', () => {
     // The phase (idle, walking…) is set on every render; follow it without redrawing every frame.
-    const idle = document.body.dataset.phase === 'idle' && !S.walking();
+    const idle = atHome();
     const showing = document.body.classList.contains('smart-on');
     if (idle !== showing || (idle && $('homeSheet').hidden)) render();
   });
@@ -991,7 +1167,8 @@
     guide = l && !freeWalk && (kind === 'loop' || kind === 'back' || kind === 'fading') ? l.points : null;
     freeWalk = false;
     showGuidePill();
-    warmthBefore = warmth ? { id: warmth.district.id, name: warmth.district.name, pct: warmth.pct } : null;
+    if (guide) S.emit('tried', { what: 'loop' });
+    warmthBefore = warmth ? { id: warmth.district.id, name: warmth.district.name, pct: warmth.pct, rival: !!(warmth.matchup && warmth.matchup.rival) } : null;
     render();
   });
   document.addEventListener('scoop:walk-stop', (e) => {
@@ -999,6 +1176,8 @@
     showGuidePill();
     historyVersion++;
     const { walk, saved, cells } = e.detail || {};
+    // A walk in a district with a rival this week counts towards the matchup.
+    if (saved && warmthBefore && warmthBefore.rival) S.emit('tried', { what: 'matchup' });
     if (saved && walk) {
       justWalked = {
         ...walk, warmed: Math.max(0, (cells || []).length - (walk.newCells || 0)),
@@ -1023,4 +1202,11 @@
   setInterval(() => { if (!document.hidden && !S.walking()) render(); }, 60000);
   if (kit.profile) loadWarmth(true);
   render();
+
+  // For the first open's plan (onboard.js).
+  window.scoopHome = {
+    canRemind: () => !!LN,
+    remind: (at, label, opts) => setReminder(at, label, opts),
+    addToCalendar,
+  };
 })();

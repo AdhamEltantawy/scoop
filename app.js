@@ -31,6 +31,7 @@
   const tok = (name, fallback) => rootStyle.getPropertyValue(name).trim() || fallback;
   const COLORS = {
     walk: tok('--walk', '#19C29A'),
+    accent: tok('--accent', '#D23F1C'),
     walkStroke: tok('--walk-stroke', '#053F33'),
     grid: tok('--grid', '#1A1A1A'),
     here: tok('--location', '#1E1A16'),
@@ -369,6 +370,15 @@
         fillColor: COLORS.walk, fillOpacity: 0.8, interactive: false,
       }).addTo(walkLayer);
     }
+    // The first walk's first 100 m: the hexes it will credit, dashed, so the quiet start doesn't look broken.
+    if (walk && !walk.armed && !walks.length && walk.warmCells.length) {
+      const warmCells = [...new Set(walk.warmCells.map((w) => w.cell))].filter(inView);
+      if (warmCells.length) {
+        hexLayer(warmCells, {
+          pane: 'walk', color: COLORS.accent, weight: 1.6, opacity: 1, dashArray: '3 3', fill: false, interactive: false,
+        }).addTo(walkLayer);
+      }
+    }
 
     // Unexplored grid of the viewport: thin and dark on street maps, white on satellite.
     gridLayer.clearLayers();
@@ -509,7 +519,7 @@
       if (err) {
         if (err.code === 'NOT_AUTHORIZED') {
           stopWalk();
-          showOnboarding('denied');
+          emit('location-denied', {});
         }
         return;
       }
@@ -535,7 +545,7 @@
     if (err.code === err.PERMISSION_DENIED) {
       if (walk && !isNative) stopWalk(true);
       stopWebWatch();
-      showOnboarding('denied');
+      emit('location-denied', {});
     } else if (walk && (!lastPos || Date.now() - lastPos.time > 15000)) {
       toast('Still looking for GPS…');
     }
@@ -665,7 +675,8 @@
     }
     if (!walk.gpsOk) {
       walk.gpsOk = true;
-      if (!walk.replay && !walk.armed) toast(`Hexes count once you've walked ${START_METERS} m`);
+      // The first walk says so in its card already.
+      if (!walk.replay && !walk.armed && walks.length) toast(`Hexes count once you've walked ${START_METERS} m`);
     }
     walk.history.push({ latlng: here, time });
     while (walk.history.length && time - walk.history[0].time > SPEED_WINDOW_MS * 2) walk.history.shift();
@@ -824,6 +835,8 @@
   function updateCard() {
     const phase = walkPhase();
     document.body.dataset.phase = phase;
+    // The first walk ever explains its warm-up (and draws its hexes dashed).
+    document.body.classList.toggle('first-walk', !!walk && !walks.length);
     if (!walk) return;
     const now = Date.now();
     for (const el of document.querySelectorAll('[data-timer]')) el.textContent = clock(now - walk.start);
@@ -833,6 +846,7 @@
     } else if (phase === 'warm') {
       const done = walk.origin ? Math.min(START_METERS, walk.warmMeters) : 0;
       $('warmToGo').textContent = `${Math.max(0, Math.round(START_METERS - done))} m`;
+      fillEl($('warmOf'), el('b', {}, String(Math.round(done))), ` / ${START_METERS} m`);
       $('warmBar').style.width = `${(done / START_METERS) * 100}%`;
     } else if (phase === 'paused') {
       const left = walk.slowSince === null ? SLOW_MS_TO_RESUME : SLOW_MS_TO_RESUME - (now - walk.slowSince);
@@ -1085,6 +1099,7 @@
   }
 
   function showSummary(w, warmed, freshBadges, { headline = { text: 'Walk saved', big: false }, newCells = [] } = {}) {
+    if (walks.length === 1) return showFirstSummary(w, freshBadges, { big: headline.big, newCells });
     const dur = clock(w.end - w.start);
     const when = new Date(w.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const row = (sw, label, value) => el('div', { class: 'sum-row' }, el('span', {}, sw, label), value);
@@ -1119,22 +1134,50 @@
     if (big) celebrateWalk({ w, warmed, kmEl, ptsEl, newEl, warmEl, badgeEl, newCells });
   }
 
+  /**
+   * The first walk saved: what it did, the welcome to the neighbourhood
+   * (social.js fills #summaryExtra), then a weekly aim and a time for the next
+   * walk (home.js fills #summaryPlan), at the moment it feels best.
+   */
+  function showFirstSummary(w, freshBadges, { big, newCells }) {
+    const mins = Math.max(1, Math.round((w.end - w.start) / 60000));
+    const badge = freshBadges.length ? core.BADGES[freshBadges[0]] : null;
+    const kmEl = el('span', {}, w.km.toFixed(1));
+    const newEl = el('span', {}, w.newCells.toLocaleString());
+    const tile = (num, label) => el('div', { class: 'tile' }, el('span', { class: 'tile-num' }, num), el('span', { class: 'tile-lbl' }, label));
+    const badgeEl = badge ? el('span', { class: big ? 'badge-chip cel-later' : 'badge-chip' },
+      el('span', { class: 'hex-badge hot', 'aria-hidden': 'true' }, badge.glyph), `Badge · ${badge.label}`) : null;
+    fillEl($('summaryBody'),
+      el('div', { class: 'stack first-summary' },
+        el('div', { class: 'summary-head' }, el('span', { class: 'summary-title' }, 'Walk saved'), badgeEl),
+        el('div', { class: 'tiles3' },
+          tile([kmEl, ' km'], 'distance'),
+          tile(newEl, w.newCells === 1 ? 'new hex' : 'new hexes'),
+          tile(mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h ${mins % 60} min`, 'time')),
+        el('div', { id: 'summaryExtra' }),
+        el('div', { id: 'summaryPlan' }),
+        el('button', { class: 'btn', id: 'summaryDone', onclick: closeSheet }, 'Done')));
+    openSheet('summarySheet');
+    emit('summary', { walk: w, first: true, big });
+    if (big) celebrateWalk({ w, kmEl, newEl, badgeEl, newCells, kmDigits: 1 });
+  }
+
   /** The summary's celebration: numbers count up, hexes burst, the new hexes flash on the map. */
-  function celebrateWalk({ w, warmed, kmEl, ptsEl, newEl, warmEl, badgeEl, newCells }) {
+  function celebrateWalk({ w, warmed, kmEl, ptsEl, newEl, warmEl, badgeEl, newCells, kmDigits = 2 }) {
     const C = window.scoopCelebrate;
     if (!C) return;
     const later = (ms, fn) => setTimeout(fn, C.reduced() ? 0 : ms);
     flashCells(newCells);
     later(300, () => {
-      C.countUp(kmEl, w.km, { format: (v) => v.toFixed(2) });
+      C.countUp(kmEl, w.km, { format: (v) => v.toFixed(kmDigits) });
       C.countUp(newEl, w.newCells);
-      C.countUp(warmEl, warmed);
-      C.countUp(ptsEl, Math.round(w.points), { ms: 1100, format: (v) => `+${Math.round(v).toLocaleString()} pts` });
+      if (warmEl) C.countUp(warmEl, warmed);
+      if (ptsEl) C.countUp(ptsEl, Math.round(w.points), { ms: 1100, format: (v) => `+${Math.round(v).toLocaleString()} pts` });
       const r = $('summarySheet').getBoundingClientRect();
       C.burst({ x: innerWidth / 2, y: r.top + 40, count: Math.min(90, 40 + w.newCells * 2) });
       C.buzz([30, 50, 30]);
     });
-    later(1450, () => ptsEl.classList.add('cel-bump'));
+    if (ptsEl) later(1450, () => ptsEl.classList.add('cel-bump'));
     if (badgeEl) later(1650, () => { badgeEl.classList.remove('cel-later'); badgeEl.classList.add('cel-in'); C.buzz(40); });
   }
 
@@ -1327,7 +1370,7 @@
 
   // ---------- Me ----------
 
-  const identity = { initial: '·', name: 'Your map', sub: 'Everything stays on this phone' };
+  const identity = { initial: '·', name: 'Your map', sub: '' };
   function setIdentity(next) {
     Object.assign(identity, next);
     $('meInitial').textContent = identity.initial;
@@ -1413,7 +1456,7 @@
     fillEl(chart, buckets.map((b, i) => el('button', {
       type: 'button',
       'aria-label': `${periodName(b.start, unit, i, last)}: ${fmt.say(b.value)}`,
-      onclick: () => select(i),
+      onclick: () => { select(i); emit('tried', { what: 'trends' }); },
     }, el('span', {
       class: b.value > 0 ? 'bar' : 'bar zero',
       style: b.value > 0 ? `height:${Math.max(4, (b.value / max) * 100)}%` : null,
@@ -1432,6 +1475,7 @@
   function saveTrendPrefs() {
     saveJSON('scoop.trends.v1', trendPrefs);
     renderTrends();
+    emit('tried', { what: 'trends' });
   }
   segmented($('segTrendMetric'), [['hexes', 'Hexes'], ['points', 'Points'], ['km', 'Km']], trendPrefs.metric,
     (v) => { trendPrefs.metric = v; saveTrendPrefs(); });
@@ -1633,6 +1677,7 @@
       map.fitBounds(bounds, { padding: [40, 40] });
       emit('changed', {});
       toast(`Imported ${count} walk${count === 1 ? '' : 's'} · ${km.toFixed(1)} km · ${added.toLocaleString()} new hexes`, 4000);
+      if (count) emit('tried', { what: 'import' });
     }
   });
 
@@ -1658,73 +1703,14 @@
     toast('All cleared');
   });
 
-  // ---------- onboarding (first launch) ----------
+  // ---------- location permission ----------
 
-  const ONBOARDED_KEY = 'scoop.onboarded.v1';
-  // Three cards: what Scoop is, that routes stay on the phone, and why it needs location.
-  const ONB = [
-    { t: 'Every walk warms your neighbourhood', b: 'Each street-sized hex you walk lights up. Your neighbours are warming theirs too, and together you warm up your district.', p: 'Next', mark: 'word' },
-    { t: 'Private by default', b: 'Your map lives on this phone. Scoop never draws or uploads your routes. Neighbours only ever see "an explorer", and friends are up to you.', p: 'Next', mark: 'lock' },
-    { t: 'Scoop needs your location while you walk', b: "It lights up hexes and shows you what's nearby. Your location and routes stay on this phone; Scoop only looks up totals for your area.", p: 'Allow location', s: 'Not now', mark: 'pin' },
-  ];
-  const ONB_ICONS = {
-    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
-    pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0114 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
-  };
-  const DENIED = {
-    t: 'Location is off',
-    b: isNative
-      ? "Scoop can't light up hexes without it. Turn it on in Settings → Apps → Scoop → Location, then come back."
-      : "Scoop can't light up hexes without it. Allow location for this site in your browser settings, then come back.",
-    p: 'Try again', s: 'Look around the map',
-  };
-
-  function hideOnboarding() {
-    $('onboard').hidden = true;
-  }
-
+  // Ask for location (again): the first open's tour (onboard.js) and "Try again"
+  // when it's off. Denied, 'scoop:location-denied' fires and onboard.js says how to turn it on.
   function requestLocation() {
-    hideOnboarding();
     pendingCenter = true;
     stopWebWatch();
     ensureWatching();
-  }
-
-  function showOnboarding(step) {
-    const ob = step === 'denied' ? DENIED : ONB[step];
-    const onbHex = (fill, stroke) => el('div', { class: 'onb-hex', style: `background:${stroke}` }, el('i', { style: `background:${fill}` }));
-    let mark = null;
-    if (ob.mark === 'word') {
-      // The wordmark over the heat scale, warmest first.
-      mark = el('div', { class: 'onb-mark' },
-        el('span', { class: 'onb-word', 'aria-hidden': 'true' }, 'scoop'),
-        el('div', { class: 'onb-hexes', 'aria-hidden': 'true' }, HEAT_BANDS.map((b) => onbHex(b.color, b.stroke))));
-    } else if (ONB_ICONS[ob.mark]) {
-      const icon = el('div', { class: 'onb-icon', 'aria-hidden': 'true' });
-      icon.innerHTML = `<svg viewBox="0 0 24 24">${ONB_ICONS[ob.mark]}</svg>`; // fixed markup, nothing user-supplied
-      mark = icon;
-    }
-    const next = () => {
-      if (step === 'denied') return requestLocation();
-      if (step < ONB.length - 1) return showOnboarding(step + 1);
-      saveJSON(ONBOARDED_KEY, true);
-      requestLocation();
-    };
-    const skip = () => {
-      if (step === 'denied') return hideOnboarding();
-      saveJSON(ONBOARDED_KEY, true);
-      showOnboarding('denied');
-    };
-    fillEl($('onboardCard'),
-      mark,
-      el('div', { class: 'onb-text' }, el('span', { class: 'onb-title' }, ob.t), el('span', { class: 'body' }, ob.b)),
-      step === 'denied' ? null : el('div', { class: 'dots', 'aria-hidden': 'true' },
-        ONB.map((_, i) => el('span', { class: i === step ? 'on' : '' }))),
-      el('div', { class: 'onb-actions' },
-        el('button', { class: 'btn', onclick: next }, ob.p),
-        ob.s ? el('button', { class: 'btn ghost', onclick: skip }, ob.s) : null));
-    closeSheet();
-    $('onboard').hidden = false;
   }
 
   // ---------- boot ----------
@@ -1740,8 +1726,6 @@
       }
     }).catch(() => {});
   }
-
-  if (!loadJSON(ONBOARDED_KEY, false) && !visited.size) showOnboarding(0);
 
   if (isNative) {
     $('walkTip').textContent = 'Walks keep recording with the screen off — look for the notification.';
@@ -1771,7 +1755,7 @@
       if (backOverride) backOverride();
       else if (dialogDone) dialogDone(null);
       else if (anySheetOpen()) closeSheet();
-      else if (!$('onboard').hidden && $('onboardCard').querySelector('.dots') === null) hideOnboarding();
+      else if (window.scoopOnboard && window.scoopOnboard.back()) { /* the tour went back a step */ }
       else App.minimizeApp();
     });
   }
@@ -1792,7 +1776,7 @@
     LocalNotifications,
     render, scheduleRender, toast, formatNum, cellAreaCached, haversine, openSheet, closeSheet, saveNow, emit,
     hexScoreTotal, hexLayer, confirmDialog, segmented, el, fill: fillEl, setIdentity, openMe, openSettings,
-    startWalk, locate, earnedBadges, renderBadges,
+    startWalk, locate, earnedBadges, renderBadges, requestLocation,
     setServerBadges: (m) => { serverBadges = m; },
     position: () => lastPos,
     // Stop a walk from re-centring the map on you (until you tap locate).

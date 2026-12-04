@@ -831,9 +831,108 @@
     return `in ${n} days`;
   }
 
+  // ---------- first open: planning the first walk ----------
+
+  /** Calendar days from a to b (local time): 0 the same day, 1 the next, -1 the day before. */
+  function daysBetween(a, b) {
+    const x = new Date(a), y = new Date(b);
+    const dx = Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
+    const dy = Date.UTC(y.getFullYear(), y.getMonth(), y.getDate());
+    return Math.round((dy - dx) / DAY_MS);
+  }
+
+  /**
+   * When the first walk could be: right now, later today (6 pm, or a couple of
+   * hours from now in the evening; tomorrow evening once it's late), tomorrow
+   * morning at 8, and the weekend (the first Saturday at least two days away,
+   * at 9). Times are local.
+   * @returns {{ id: 'now'|'today'|'evening'|'tomorrow'|'weekend', at: number, next?: boolean }[]}
+   */
+  function firstWalkTimes(now) {
+    const at = (days, h, m = 0) => {
+      const d = new Date(now);
+      d.setDate(d.getDate() + days);
+      d.setHours(h, m, 0, 0);
+      return d.getTime();
+    };
+    const out = [{ id: 'now', at: now }];
+    let later = at(0, 18);
+    if (later - now < 90 * 60000) {
+      // Evening already: about two hours from now, on the half hour.
+      const half = 30 * 60000;
+      later = Math.ceil((now + 2 * 3600000) / half) * half;
+    }
+    if (later <= at(0, 21)) out.push({ id: 'today', at: later });
+    else out.push({ id: 'evening', at: at(1, 18) });
+    out.push({ id: 'tomorrow', at: at(1, 8) });
+    const day = new Date(now).getDay();
+    let toSat = (6 - day + 7) % 7;
+    if (toSat < 2) toSat += 7;
+    out.push({ id: 'weekend', at: at(toSat, 9), next: toSat >= 7 });
+    return out;
+  }
+
+  /**
+   * A calendar file (.ics) with one event and an alert when it starts. Made on the
+   * phone and handed to the calendar app: nothing is sent anywhere.
+   */
+  function calendarEvent({ start, minutes = 15, title, description = '', url = '', uid, stamp = Date.now() }) {
+    const fmt = (t) => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
+    // Lines longer than 75 characters are folded onto the next, which starts with a space.
+    const fold = (line) => {
+      const parts = [];
+      let rest = line;
+      while (rest.length > 75) { parts.push(rest.slice(0, 75)); rest = ' ' + rest.slice(75); }
+      parts.push(rest);
+      return parts.join('\r\n');
+    };
+    const lines = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Scoop//First walk//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+      'BEGIN:VEVENT', `UID:${uid || `${start}@scoop`}`, `DTSTAMP:${fmt(stamp)}`, `DTSTART:${fmt(start)}`,
+      `DTEND:${fmt(start + minutes * 60000)}`, `SUMMARY:${esc(title)}`,
+      description ? `DESCRIPTION:${esc(description)}` : null, url ? `URL:${url}` : null,
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(title)}`, 'TRIGGER:PT0M', 'END:VALARM',
+      'END:VEVENT', 'END:VCALENDAR',
+    ].filter(Boolean);
+    return lines.map(fold).join('\r\n') + '\r\n';
+  }
+
+  // ---------- tips: one a day, about something you haven't tried ----------
+
+  /** "Later" puts a tip off for 1, then 3, then 7 days; other tips can come in between. */
+  const TIP_LATER_DAYS = [1, 3, 7];
+
+  /**
+   * The tip to show now, or null. `candidates` are tip keys in order of
+   * preference, already narrowed to what fits (not tried, signed in where it
+   * needs it). state: { off, lastShown, snoozed: { key: until } }
+   */
+  function pickTip(candidates, state, now) {
+    const s = state || {};
+    if (s.off) return null;
+    if (s.lastShown && daysBetween(s.lastShown, now) === 0) return null;
+    const snoozed = s.snoozed || {};
+    return candidates.find((k) => !(snoozed[k] > now)) || null;
+  }
+
+  /** The state after "Later" on a tip: it waits a while, and no other tip comes today. */
+  function tipLater(state, key, now) {
+    const s = { ...(state || {}), lastShown: now, snoozed: { ...((state && state.snoozed) || {}) }, laters: { ...((state && state.laters) || {}) } };
+    const n = s.laters[key] || 0;
+    const days = TIP_LATER_DAYS[Math.min(n, TIP_LATER_DAYS.length - 1)];
+    const until = new Date(now);
+    until.setDate(until.getDate() + days);
+    until.setHours(0, 0, 0, 0);
+    s.snoozed[key] = until.getTime();
+    s.laters[key] = n + 1;
+    return s;
+  }
+
   return {
     GREY_AFTER_DAYS, FADE_SOON_DAYS, FADE_MIN_HEXES, BACK_AFTER_DAYS, JUST_WALKED_MS,
     fadingSoon, weekWalkDays, pickHomeCard, inDays,
+    daysBetween, firstWalkTimes, calendarEvent, TIP_LATER_DAYS, pickTip, tipLater,
     CHECKIN_KINDS, LANDMARK_KINDS, LANDMARK_POINTS, LANDMARK_QUIET_MS, BADGES, KUDOS, DAY_MS, HALF_LIFE_DAYS, CORE_SCALE,
     checkinPoints, regularBonus, heat, hexValue, hexScore, visitGain, inRing, inCore,
     pickAreas, simplifyLine, inWays, waysBox, parseDistricts, districtAt, periodStart, trendBuckets,
