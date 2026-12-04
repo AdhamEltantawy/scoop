@@ -180,7 +180,7 @@ public final class WalkDetector {
         PendingIntent start = PendingIntent.getActivity(ctx, 2, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_scoop)
                 .setContentTitle("Out for a walk?")
                 .setContentText("Tap to start recording, so the hexes you pass count.")
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)

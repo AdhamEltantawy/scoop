@@ -353,6 +353,9 @@ rewritten on every save during a walk.
 less than 15 minutes old carries on; an older one is saved as it was, with its
 summary.
 
+_Built (December 2026):_ saved every 10 s while fixes arrive and on going to the
+background, under `scoop.walk.v1`. A resumed walk doesn't credit the gap.
+
 **10.3 Checked backup files (S).** *Restore backup* takes whatever the file
 says. Accept only timestamps between 2000 and tomorrow, whole visit counts from
 1 to 10,000, and walks with a valid start, an end after it and 0–300 km; say
@@ -410,7 +413,8 @@ without notice.
 - **14.1 Notification icon.** Walk reminders and landmark alerts use the colour
   launcher icon as their small icon (`WalkDetector.java`,
   `LandmarkNotifier.java`), which many phones show as a grey square. Add a
-  white-on-transparent vector icon.
+  white-on-transparent vector icon. _Built (December 2026): `ic_stat_scoop`,
+  also used by the walk-recording and local notifications._
 - **14.2 Android manifest.** Mark the location plugin's service
   `android:exported="false"` (with `tools:replace`), decide on `allowBackup`
   (or add data extraction rules), and turn on R8 and test it.

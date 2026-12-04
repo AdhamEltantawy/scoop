@@ -115,6 +115,7 @@
   function saveNow() {
     clearTimeout(saveTimer);
     saveJSON(STORAGE_KEY, { version: 1, ...snapshot() });
+    persistWalk();
   }
   function saveSettings() {
     saveJSON(SETTINGS_KEY, settings);
@@ -559,8 +560,13 @@
     }
     updateHereHex();
 
-    if (walk) recordFix(here, accuracy, pos.timestamp, speed);
-    else noticeWalking(here, accuracy, pos.timestamp, speed);
+    if (walk) {
+      recordFix(here, accuracy, pos.timestamp, speed);
+      // Fixes keep coming with the screen off, when timers don't.
+      if (Date.now() - walkSavedAt >= WALK_SAVE_MS) persistWalk();
+    } else {
+      noticeWalking(here, accuracy, pos.timestamp, speed);
+    }
     updateCard();
     // Landmarks (social.js) watch where you are, walk or not.
     emit('fix', { latlng: here, accuracy, time: pos.timestamp });
@@ -860,6 +866,88 @@
   });
   window.addEventListener('pagehide', saveNow);
 
+  // ---------- a walk survives the app being closed ----------
+
+  // Phones that kill apps in the background (or a crash) would lose a walk kept
+  // only in memory. Its state is saved every few seconds and whenever the app
+  // goes to the background. Reopened within RESUME_MS, the walk carries on;
+  // later, it's saved as it was when the app closed.
+  const WALK_KEY = 'scoop.walk.v1';
+  const WALK_SAVE_MS = 10000;
+  const RESUME_MS = 15 * 60 * 1000;
+  let walkSavedAt = 0;
+
+  function persistWalk() {
+    if (!walk || walk.replay) return;
+    walkSavedAt = Date.now();
+    const ll = (p) => (p ? { lat: p.lat, lng: p.lng } : null);
+    saveJSON(WALK_KEY, {
+      v: 1, savedAt: walkSavedAt, start: walk.start, km: walk.km,
+      newCells: [...walk.newCells], cells: [...walk.cells], pending: walk.pending,
+      moving: walk.moving, armed: walk.armed, origin: ll(walk.origin), warmLast: ll(walk.warmLast),
+      warmMeters: walk.warmMeters, warmCells: walk.warmCells,
+    });
+  }
+
+  function forgetSavedWalk() {
+    walkSavedAt = 0;
+    try { localStorage.removeItem(WALK_KEY); } catch (e) { /* nothing saved */ }
+  }
+
+  /** The walk saved before the app closed, rebuilt; null if there's none or it's unreadable. */
+  function savedWalk() {
+    const s = loadJSON(WALK_KEY, null);
+    if (!s || s.v !== 1 || !Number.isFinite(s.start) || !Number.isFinite(s.savedAt) || !Array.isArray(s.cells)) return null;
+    const w = newWalk(s.start);
+    w.km = Number(s.km) || 0;
+    w.newCells = new Set(Array.isArray(s.newCells) ? s.newCells : []);
+    w.cells = new Map(s.cells);
+    w.pending = Array.isArray(s.pending) ? s.pending : [];
+    w.moving = !!s.moving;
+    w.armed = !!s.armed;
+    w.gpsOk = w.armed;
+    if (!w.armed && s.origin && s.warmLast) {
+      w.origin = L.latLng(s.origin.lat, s.origin.lng);
+      w.warmLast = L.latLng(s.warmLast.lat, s.warmLast.lng);
+      w.warmMeters = Number(s.warmMeters) || 0;
+      w.warmCells = Array.isArray(s.warmCells) ? s.warmCells : [];
+    }
+    // lastCell and lastFix stay empty: nothing joins the hex you were in when
+    // the app closed to the one you're in now, so the gap isn't credited.
+    return { walk: w, savedAt: s.savedAt };
+  }
+
+  /** At start-up: carry on with a walk the app was closed in the middle of, or save it. */
+  function restoreWalk() {
+    const saved = savedWalk();
+    if (!saved) { forgetSavedWalk(); return; }
+    const away = Date.now() - saved.savedAt;
+    walk = saved.walk;
+    // The map is saved on its own timer: put back new hexes it hadn't saved yet.
+    let missing = 0;
+    for (const c of walk.newCells) {
+      if (visited.has(c)) continue;
+      const t = walk.cells.get(c) || saved.savedAt;
+      visited.set(c, t);
+      lastSeen.set(c, t);
+      missing++;
+    }
+    if (missing) scheduleSave();
+    if (away >= 0 && away < RESUME_MS) {
+      beginWalk();
+      const mins = Math.max(1, Math.round(away / 60000));
+      toast(`Walk resumed · Scoop was closed for ${mins} min`, 4000);
+      persistWalk();
+    } else {
+      // Too long ago to be the same walk: keep what it recorded, ending when the app closed.
+      stopWalk(true, { end: Math.max(saved.savedAt, walk.start), restoring: true });
+      const last = walks[walks.length - 1];
+      if (last && last.start === saved.walk.start) {
+        toast(`Your last walk was saved when Scoop closed · ${last.km.toFixed(2)} km`, 4500);
+      }
+    }
+  }
+
   // ---------- walk ----------
 
   function newWalk(start, replay = false) {
@@ -918,6 +1006,19 @@
     hideNudge();
     nudgeFixes = [];
     walk = newWalk(backfill.length ? backfill[0].time : Date.now());
+    beginWalk();
+    if (backfill.length) {
+      // Started from the banner: the stretch you'd already walked counts.
+      for (const f of backfill) recordFix(f.latlng, f.accuracy, f.time, f.speed);
+    } else if (lastPos && Date.now() - lastPos.time < 30000) {
+      recordFix(lastPos.latlng, lastPos.accuracy, Date.now(), null);
+    }
+    if (isNative) toast('Walk started · you can lock your phone');
+    persistWalk();
+  }
+
+  /** Recording, the walking look and the GPS watcher, for a new walk or a resumed one. */
+  function beginWalk() {
     follow = true;
     pendingCenter = !lastPos;
     document.body.classList.add('walking');
@@ -927,15 +1028,10 @@
     if (isNative) {
       stopWebWatch();
       startNativeWatcher();
+    } else {
+      ensureWatching();
     }
     if (lastPos) map.setView(lastPos.latlng, Math.max(map.getZoom(), 16));
-    if (backfill.length) {
-      // Started from the banner: the stretch you'd already walked counts.
-      for (const f of backfill) recordFix(f.latlng, f.accuracy, f.time, f.speed);
-    } else if (lastPos && Date.now() - lastPos.time < 30000) {
-      recordFix(lastPos.latlng, lastPos.accuracy, Date.now(), null);
-    }
-    if (isNative) toast('Walk started · you can lock your phone');
     emit('walk-start', { start: walk.start });
     tellReminder(true);
     clearInterval(ticker);
@@ -944,11 +1040,15 @@
     updateCard();
   }
 
-  function stopWalk(silent = false) {
+  /**
+   * end: when the walk ended (now, unless it's one saved when the app closed).
+   * restoring: finishing such a walk at start-up, so leave the GPS alone.
+   */
+  function stopWalk(silent = false, { end = Date.now(), restoring = false } = {}) {
     if (!walk) return;
     if (!walk.moving) commitPending();
     const badgesBefore = earnedBadges();
-    const summary = { start: walk.start, end: Date.now(), km: +walk.km.toFixed(3), newCells: walk.newCells.size };
+    const summary = { start: walk.start, end, km: +walk.km.toFixed(3), newCells: walk.newCells.size };
     const warmed = [...walk.cells.keys()].filter((c) => !walk.newCells.has(c)).length;
     const walkCells = [...walk.cells.keys()];
     const newCellList = [...walk.newCells];
@@ -957,6 +1057,7 @@
     const past = walks.slice();
     if (saved) walks.push(summary);
     walk = null;
+    forgetSavedWalk();
     clearInterval(ticker);
     tellReminder(false);
     emit('walk-stop', { walk: summary, saved, cells: walkCells });
@@ -968,7 +1069,7 @@
     $('btnWalk').setAttribute('aria-pressed', 'false');
     $('walkLabel').textContent = 'Start walk';
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
-    if (isNative) {
+    if (isNative && !restoring) {
       stopNativeWatcher();
       ensureWatching();
     }
@@ -1651,7 +1752,7 @@
     $('reminderTip').hidden = false;
     $('btnReminder').addEventListener('click', () => setReminder(!reminderOn));
     refreshReminder();
-    // A walk never survives the app restarting, so clear any flag left behind.
+    // Clear any walking flag left behind; a resumed walk sets it again.
     tellReminder(false);
     // Opened (or brought back) from the reminder's "Start walk".
     WalkReminder.addListener('startWalk', startWalkFromReminder);
@@ -1705,4 +1806,7 @@
     currentSheet: () => currentSheet,
   };
   emit('ready', window.scoop);
+
+  // After 'ready', so the community features hear about a resumed walk.
+  restoreWalk();
 })();
