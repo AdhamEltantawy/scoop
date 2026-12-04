@@ -445,18 +445,21 @@ From Settings. Back link "‹ Settings".
 - New zones default to 300 m at the current map centre. There's no way to drag
   a zone; you move the map first, then add.
 
-### 8.4 Sign in (3 steps)
+### 8.4 Sign in (2 steps)
 
-A 3-segment progress bar under the title.
+A 2-segment progress bar under the title.
 
 | Step | Title | Content | CTA |
 | --- | --- | --- | --- |
-| 1 | Sign in | "We'll email you a sign-in code. No password to remember." · Email field · footnote on what's uploaded | Send code |
-| 2 | Check your email | "Enter the code we sent to **you@…**." · large centred code field (6–10 digits, letter-spaced) · _Resend code_ link | Sign in |
-| 3 | Pick a name | Username (3–20, a–z 0–9 _) · Display name (optional, 40) · "Friends see your display name. Everyone else sees "Explorer", unless you make your profile public in Settings." · _Use a different email_ | Start exploring |
+| 1 | Sign in / Create account | Segmented control _Sign in · Create account_ · Email field · Password field with _Show/Hide_ · "At least 8 characters." (Create account only) · _Forgot password?_ (Sign in only) · footnote on what's uploaded | Sign in / Create account |
+| 2 | Pick a name | Username (3–20, a–z 0–9 _) · Display name (optional, 40) · "Friends see your display name. Everyone else sees "Explorer", unless you make your profile public in Settings." · _Use a different email_ | Start exploring |
 
 The CTA stays disabled until the field is valid. Success toasts: "Signed in as
 Name" or "Welcome, Name".
+
+_Forgot password?_ opens **Reset password**: email → _Email me a code_, then the
+code from the email, a new password and _Save password_ (which also signs you
+in). _Send a new code_ and _Back to sign in_ links.
 
 ### 8.5 Friends (4 tabs)
 

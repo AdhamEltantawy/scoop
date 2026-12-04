@@ -386,6 +386,12 @@ div.list-row { cursor: default; }
 .input:focus { outline: 2px solid var(--you); outline-offset: 1px; }
 .input.code { height: 64px; border-radius: var(--r-tile); text-align: center; font: 700 28px var(--font-display); letter-spacing: .22em; }
 .input.note { height: 50px; font-size: 15px; }
+.pw-wrap { position: relative; }
+.pw-wrap .input { padding-right: 72px; }
+.pw-toggle {
+  position: absolute; top: 0; right: 4px; height: 100%; min-width: 60px; padding: 0 10px;
+  border: 0; background: transparent; color: var(--accent-ink); font-weight: 600; font-size: 13.5px;
+}
 .inline-form { display: flex; gap: 8px; }
 .inline-form .input { flex: 1; height: 44px; font-size: 15px; }
 .inline-form .btn { flex: none; }

@@ -84,7 +84,7 @@ only, blue for friends only. The app follows the system light or dark mode.
 
 ## Community (optional)
 
-Sign in with an emailed code to make Scoop social:
+Sign in with your email and a password to make Scoop social:
 
 - **Friends**: add each other with an invite code or link. Friends see each
   other's maps (not the dates), walks, check-ins, scores and the district they walk most.
@@ -171,10 +171,13 @@ enough). Until `config.js` is filled in, the app runs without them.
    `supabase/migrations/*.sql` into the SQL editor. This creates the tables, row
    level security, the scoring and leaderboard functions, and the private
    `checkin-photos` storage bucket.
-3. *Authentication → Emails*: add `{{ .Token }}` to the *Magic Link* and *Confirm signup* templates so the
-   email includes the code the app asks for (6 to 10 digits, whatever the
-   project's Email OTP length is). Email sign-in is enabled
-   by default.
+3. *Authentication → Providers → Email*: keep email sign-in on and set the
+   minimum password length to 8 (the app asks for the same). People sign in
+   with an email and a password. *Forgot password?* emails a code
+   (`resetPasswordForEmail`), so the project needs an SMTP sender under
+   *Authentication → Emails*, and the *Reset password* template must include
+   `{{ .Token }}`. Turn *Secure password change* off so *Settings → Password*
+   works without an email.
 4. Copy the project URL and the **anon** key from *Project Settings → API* into
    `config.js`. The anon key is public by design, because row level security
    decides what each user can do. Never put the `service_role` key in the app.
