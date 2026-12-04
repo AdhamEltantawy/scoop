@@ -650,7 +650,7 @@
         S.closeSheet();
         toast(`Signed in as ${nameOf(profile)}`);
       } else if (session) {
-        renderSignIn(2);
+        renderSignIn(1);
       }
     }
     if (S.currentSheet() === 'socialSheet') renderSocial();
@@ -719,68 +719,91 @@
     }
   }
 
-  // ---------- sign in: email → code → name ----------
+  // ---------- sign in: email + password → name ----------
 
   let signInEmail = '';
+  let signInMode = 'signin'; // or 'signup'
+
+  // Supabase's minimum is set to the same in the project (Authentication → Providers → Email).
+  const MIN_PASSWORD = 8;
 
   function openSignIn() {
-    renderSignIn(session && !profile ? 2 : 0);
+    renderSignIn(session && !profile ? 1 : 0);
     S.openSheet('signinSheet');
   }
 
+  /** A password field with a Show/Hide button, marked up so password managers fill and save it. */
+  function passwordField(autocomplete) {
+    const input = h('input', {
+      class: 'input', type: 'password', autocomplete, autocapitalize: 'none', spellcheck: 'false',
+      minlength: String(MIN_PASSWORD), maxlength: '72', required: true,
+    });
+    const toggle = h('button', {
+      class: 'pw-toggle', type: 'button', 'aria-label': 'Show password',
+      onclick: () => {
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        toggle.textContent = show ? 'Hide' : 'Show';
+        toggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      },
+    }, 'Show');
+    return { input, el: h('div', { class: 'pw-wrap' }, input, toggle) };
+  }
+
+  /** Supabase's auth errors, in the app's words. */
+  function authError(err) {
+    const code = err && err.code;
+    const msg = (err && err.message) || '';
+    if (code === 'invalid_credentials' || /invalid login credentials/i.test(msg)) return new Error('Wrong email or password');
+    if (code === 'user_already_exists' || code === 'email_exists' || /already registered/i.test(msg)) {
+      return new Error('That email already has an account. Sign in instead');
+    }
+    if (code === 'weak_password' || /password should/i.test(msg)) return new Error(`Use at least ${MIN_PASSWORD} characters`);
+    if (code === 'same_password') return new Error('That\'s already your password');
+    if (code === 'over_request_rate_limit' || err.status === 429) return new Error('Too many tries. Wait a few minutes and try again');
+    return err;
+  }
+
   function renderSignIn(step) {
-    const titles = ['Sign in', 'Check your email', 'Pick a name'];
-    const cta = h('button', { class: 'btn', type: 'submit', disabled: true }, ['Send code', 'Sign in', 'Start exploring'][step]);
+    const signup = signInMode === 'signup';
+    const titles = [signup ? 'Create account' : 'Sign in', 'Pick a name'];
+    const cta = h('button', { class: 'btn', type: 'submit', disabled: true }, [signup ? 'Create account' : 'Sign in', 'Start exploring'][step]);
     let content;
     let valid;
     let submit;
 
     if (step === 0) {
       const email = h('input', {
-        class: 'input', type: 'email', placeholder: 'you@example.com', autocomplete: 'email', value: signInEmail, required: true,
+        class: 'input', type: 'email', placeholder: 'you@example.com', autocomplete: 'email', autocapitalize: 'none',
+        value: signInEmail, required: true,
       });
-      valid = () => /^\S+@\S+\.\S+$/.test(email.value.trim());
-      email.addEventListener('input', () => { cta.disabled = !valid(); });
+      const pw = passwordField(signup ? 'new-password' : 'current-password');
+      valid = () => /^\S+@\S+\.\S+$/.test(email.value.trim()) && pw.input.value.length >= (signup ? MIN_PASSWORD : 1);
+      email.addEventListener('input', () => { signInEmail = email.value.trim(); cta.disabled = !valid(); });
+      pw.input.addEventListener('input', () => { cta.disabled = !valid(); });
       content = [
-        h('span', { class: 'body' }, "We'll email you a sign-in code. No password to remember."),
+        segmented(h('div', { class: 'seg', 'aria-label': 'Sign in or create an account' }),
+          [['signin', 'Sign in'], ['signup', 'Create account']], signInMode, (m) => { signInMode = m; renderSignIn(0); }),
         h('label', { class: 'field' }, 'Email', email),
+        h('label', { class: 'field' }, 'Password', pw.el),
+        signup ? h('span', { class: 'card-note' }, `At least ${MIN_PASSWORD} characters.`) : null,
       ];
       submit = async () => {
         signInEmail = email.value.trim();
-        check(await sb.auth.signInWithOtp({ email: signInEmail, options: { shouldCreateUser: true } }));
-        renderSignIn(1);
+        const creds = { email: signInEmail, password: pw.input.value };
+        try {
+          if (signup) {
+            const data = check(await sb.auth.signUp(creds));
+            // Only when the project asks people to confirm their email first.
+            if (!data.session) toast('Check your email to confirm your account, then sign in', 6000);
+          } else {
+            check(await sb.auth.signInWithPassword(creds));
+          }
+        } catch (err) {
+          throw authError(err);
+        }
+        // onAuthStateChange takes it from here: closes the sheet or moves to "Pick a name".
       };
-    } else if (step === 1) {
-      const code = h('input', {
-        class: 'input code', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: '••••••••', maxlength: '10',
-        'aria-label': 'Code from the email',
-      });
-      // Supabase sends 6 to 10 digits, depending on the project's OTP length.
-      valid = () => /^\d{6,10}$/.test(code.value.trim());
-      code.addEventListener('input', () => {
-        code.value = code.value.replace(/\D/g, '').slice(0, 10);
-        cta.disabled = !valid();
-      });
-      content = [
-        h('span', { class: 'body' }, 'Enter the code we sent to ', h('b', { style: 'color:var(--ink)' }, signInEmail), '.'),
-        code,
-        h('button', {
-          class: 'link', type: 'button',
-          onclick: async () => {
-            try {
-              check(await sb.auth.signInWithOtp({ email: signInEmail, options: { shouldCreateUser: true } }));
-              toast('New code sent');
-            } catch (err) {
-              fail(err);
-            }
-          },
-        }, 'Resend code'),
-      ];
-      submit = async () => {
-        check(await sb.auth.verifyOtp({ email: signInEmail, token: code.value.trim(), type: 'email' }));
-        // onAuthStateChange takes it from here: closes the sheet or moves to step 3.
-      };
-      setTimeout(() => code.focus(), 360);
     } else {
       const f = profileFields(profile || {});
       valid = () => core.validUsername(f.username.value.trim().toLowerCase());
@@ -818,12 +841,12 @@
       },
     },
     sheetHead(titles[step]),
-    h('div', { class: 'progress-steps', 'aria-hidden': 'true' }, [0, 1, 2].map((i) => h('span', { class: i <= step ? 'on' : '' }))),
+    h('div', { class: 'progress-steps', 'aria-hidden': 'true' }, [0, 1].map((i) => h('span', { class: i <= step ? 'on' : '' }))),
     content,
     cta,
     step === 0 ? h('span', { class: 'fine' }, 'Only hex ids, visit counts, visit times and walk totals are uploaded — never your GPS tracks. ' +
       'Hexes inside your privacy zones are never uploaded. Hexes you walked before signing in are added to your account.') : null,
-    step === 2 ? h('button', { class: 'btn ghost', type: 'button', onclick: () => signOut() }, 'Use a different email') : null));
+    step === 1 ? h('button', { class: 'btn ghost', type: 'button', onclick: () => signOut() }, 'Use a different email') : null));
     cta.disabled = !valid();
   }
 
@@ -942,6 +965,7 @@
       h('span', { class: 'label' }, 'Account'),
       profileForm(f),
       h('button', { class: 'btn outline', type: 'submit' }, 'Save profile')),
+      passwordForm(),
       publicProfileToggle(),
       rankAlertsToggle(),
       isAdmin ? adminModeRow() : null,
@@ -956,6 +980,37 @@
         onclick: async () => { await signOut(); S.closeSheet(); toast('Signed out · your map stays on this phone'); },
       }, 'Sign out')));
   });
+
+  /** Settings: set or change your password. Accounts made with an emailed code have none yet. */
+  function passwordForm() {
+    const pw = passwordField('new-password');
+    const save = h('button', { class: 'btn outline', type: 'submit', disabled: true }, 'Save password');
+    const valid = () => pw.input.value.length >= MIN_PASSWORD;
+    pw.input.addEventListener('input', () => { save.disabled = !valid(); });
+    return h('form', {
+      class: 'block',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        if (!valid()) return;
+        save.disabled = true;
+        try {
+          check(await sb.auth.updateUser({ password: pw.input.value }));
+          pw.input.value = '';
+          toast('Password saved');
+        } catch (err) {
+          fail(authError(err));
+        } finally {
+          save.disabled = !valid();
+        }
+      },
+    },
+    // A hidden email field tells password managers which account this password belongs to.
+    h('input', { type: 'email', autocomplete: 'username', value: (session && session.user && session.user.email) || '', hidden: true, readonly: true }),
+    h('span', { class: 'label' }, 'Password'),
+    h('label', { class: 'field' }, 'New password', pw.el),
+    h('span', { class: 'card-note' }, `At least ${MIN_PASSWORD} characters. Signed in with an emailed code before? Set one here so you can sign in again later.`),
+    save);
+  }
 
   /** Settings: whether explorers who aren't your friends can open your profile. */
   function publicProfileToggle() {
