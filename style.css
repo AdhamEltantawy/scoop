@@ -603,28 +603,137 @@ div.list-row { cursor: default; }
 .reminder-offer small { font-size: 12px; color: var(--muted); }
 .reminder-offer .btn { flex: none; }
 
-/* ---------- Onboarding ---------- */
+/* ---------- Onboarding: the tour, privacy and location, the first walk's plan (onboard.js) ---------- */
 
 .onboard { position: fixed; inset: 0; z-index: 1400; }
 .onboard-dim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20, 17, 14, 0) 20%, rgba(20, 17, 14, .55) 100%); }
+.onboard:is([data-step="inside"], [data-step="heat"], [data-step="privacy"], [data-step="denied"]) .onboard-dim { background: rgba(20, 17, 14, .4); }
 .onboard-card {
   position: absolute; left: 12px; right: 12px; bottom: calc(22px + var(--safe-bottom));
   max-width: 496px; margin: 0 auto;
+  max-height: calc(100% - 34px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; overscroll-behavior: contain;
   display: flex; flex-direction: column; gap: 16px;
   padding: 22px 20px 18px; border-radius: 28px;
   background: var(--surface); box-shadow: 0 14px 40px rgba(0, 0, 0, .28);
   animation: pop .35s ease-out;
 }
+.onboard-card[data-step="inside"] { gap: 14px; }
+.onboard-card[data-step="welcome"] { gap: 18px; padding-top: 26px; }
 .onb-hexes { display: flex; gap: 4px; align-items: center; }
 .onb-hex { width: 38px; height: 44px; clip-path: var(--hex-clip); display: grid; place-items: center; }
 .onb-hex > i { width: 33px; height: 38px; clip-path: var(--hex-clip); }
-.onb-scale { display: flex; justify-content: space-between; width: 206px; margin-top: -10px; font-size: 11px; color: var(--muted); }
+.onb-hex.lit { animation: onb-lit .5s ease-out both; }
+@keyframes onb-lit { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
 .onb-text { display: flex; flex-direction: column; gap: 8px; }
-.onb-title { font: 700 26px/1.08 var(--font-display); text-wrap: balance; }
+.onb-title { margin: 0; font: 700 26px/1.08 var(--font-display); text-wrap: balance; }
+.onboard-card[data-step="welcome"] .onb-title { font-size: 28px; }
+.onb-text .body { margin: 0; font-size: 15px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+.onboard-card[data-step="inside"] .onb-text { gap: 6px; }
+.onboard-card[data-step="inside"] .onb-text .body { font-size: 14.5px; line-height: 1.4; }
 .onb-actions { display: flex; flex-direction: column; gap: 8px; }
 .dots { display: flex; gap: 6px; justify-content: center; }
-.dots span { width: 6px; height: 6px; border-radius: 3px; background: var(--line); transition: all .25s; }
+.dots span { width: 8px; height: 8px; border-radius: 4px; background: var(--line); transition: all .25s; }
 .dots span.on { width: 22px; background: var(--accent); }
+.onb-mark { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.onb-word { font: 700 30px/1 var(--font-display); color: var(--accent); letter-spacing: -.01em; }
+.onb-icon { flex: none; align-self: center; width: 56px; height: 64px; clip-path: var(--hex-clip); background: var(--you-tint); display: grid; place-items: center; }
+.onb-glyph svg, .onb-arrow svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.onb-icon .onb-glyph { color: var(--you); }
+.onb-icon .onb-glyph svg { width: 24px; height: 24px; stroke-width: 2; }
+
+/* Welcome: the three steps */
+.onb-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.onb-steps li { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.onb-steps li > span { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--tint); color: var(--accent-ink); display: grid; place-items: center; font: 700 14px var(--font-display); }
+
+/* What's inside: four areas, a drawing and what each does */
+.onb-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.onb-tiles button {
+  min-height: 56px; padding: 8px 12px; border-radius: var(--r-tile);
+  border: 1.5px solid var(--line); background: var(--surface); color: var(--ink);
+  display: flex; align-items: center; gap: 10px; text-align: left;
+}
+.onb-tiles button[aria-selected="true"] { border: 2px solid var(--you); background: var(--you-tint); padding: 7.5px 11.5px; }
+.onb-tiles button > span:last-child { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
+.onb-tiles b { font-size: 14.5px; }
+.onb-tiles small { font-size: 12px; color: var(--muted); }
+.onb-dot { flex: none; width: 18px; height: 21px; clip-path: var(--hex-clip); }
+.onb-list { display: flex; flex-direction: column; border-radius: var(--r-tile); background: var(--surface-2); padding: 4px 14px; }
+.onb-list > div { display: flex; flex-direction: column; gap: 2px; padding: 9px 0; }
+.onb-list > div + div { border-top: 1px solid var(--line); }
+.onb-list b { font-size: 14px; }
+.onb-list span { font-size: 13px; line-height: 1.35; color: var(--muted); }
+.onb-points > div { flex-direction: row; justify-content: space-between; align-items: baseline; gap: 12px; padding: 11px 0; }
+.onb-points span { font-size: 14px; color: var(--ink); }
+.onb-points b { flex: none; font: 700 15px var(--font-display); color: var(--you); }
+
+/* Drawings: map colours, in light and dark */
+.onb-art {
+  --land: #ECE5D9; --water: #BFD6E2; --street: #FFFFFF;
+  flex: none; height: 124px; border-radius: var(--r-tile); overflow: hidden; background: var(--land);
+}
+@media (prefers-color-scheme: dark) { .onb-art { --land: #2A251F; --water: #22323C; --street: #3D362E; } }
+.onb-art svg { display: block; width: 100%; height: 100%; }
+.onb-art .land { fill: var(--land); }
+.onb-art .panel { fill: var(--surface-2); }
+.onb-art .water { fill: var(--water); }
+.onb-art .street { fill: none; stroke: var(--street); stroke-linecap: round; }
+.onb-art .casing { fill: none; stroke: var(--surface); }
+.onb-art .route { fill: none; stroke: var(--you); }
+.onb-art .you { fill: var(--you); }
+.onb-art .ring { stroke: var(--surface); }
+.onb-art .chip { fill: var(--surface); }
+.onb-art .txt { fill: var(--ink); font-family: var(--font-body); font-weight: 700; }
+.onb-art .txt.muted { fill: var(--muted); font-weight: 600; }
+.onb-art .txt .us { fill: var(--accent-ink); font-weight: 700; }
+.onb-art .txt .them { fill: var(--ink); font-weight: 700; }
+.onb-art .ember { fill: var(--accent); }
+.onb-art .on-badge { fill: #fff; font: 700 19px var(--font-display); }
+.onb-art .bars { fill: var(--you); }
+.onb-art .community { fill: var(--community-0); }
+.onb-art .pin { fill: var(--surface); stroke: var(--muted); }
+.onb-art .pin-q { fill: var(--muted); font: 700 16px var(--font-display); }
+.onb-art .pine-tint { fill: var(--friend-tint); }
+.onb-art .pine { fill: var(--friend); }
+.onb-art .pine-line { stroke: var(--friend); fill: none; }
+.onb-art .pin-fill { fill: var(--surface); stroke: var(--friend); }
+.onb-art :is(.on-pine, .on-you) { fill: #fff; font: 700 15px var(--font-display); }
+.onb-art .on-you { fill: var(--on-you); }
+.onb-art text.on-you { font-size: 12px; }
+
+/* How your map works: today, two months on, one walk later */
+.onb-stages { display: flex; justify-content: space-between; align-items: flex-start; gap: 4px; }
+.onb-stage { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 0 1 96px; min-width: 0; }
+.onb-stage .onb-art { width: 100%; max-width: 96px; height: auto; aspect-ratio: 96 / 88; border-radius: 14px; }
+.onb-stage > span { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.onb-arrow { flex: none; margin-top: 38px; color: var(--muted); }
+.onb-arrow svg { width: 14px; height: 14px; stroke-width: 2.4; }
+
+/* Private, then location */
+.onb-privacy { display: flex; gap: 8px; align-items: flex-start; }
+.onb-privacy > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.onb-privacy .onb-art { width: 100%; height: 104px; border-radius: 14px; }
+.onb-privacy b { font-size: 12px; }
+.onb-privacy .onb-arrow { margin-top: 44px; }
+.onb-privacy .onb-arrow svg { width: 16px; height: 16px; }
+.onb-checks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
+.onb-checks li { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; line-height: 1.4; }
+.onb-checks .onb-glyph { flex: none; margin-top: 1px; color: var(--friend); }
+.onb-checks .onb-glyph svg { width: 20px; height: 20px; stroke-width: 2.4; }
+
+/* Plan your first walk */
+.onb-plan { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.onb-plan button {
+  min-height: 60px; padding: 8px 14px; border-radius: var(--r-tile);
+  border: 1.5px solid var(--line); background: var(--surface); color: var(--ink);
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; text-align: left;
+}
+.onb-plan button[aria-checked="true"] { border-color: var(--you); background: var(--you); color: var(--on-you); }
+.onb-plan b { font-size: 14.5px; }
+.onb-plan span { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.onb-plan button[aria-checked="true"] span { color: var(--on-you); }
+.onb-foot { margin: 0; text-align: center; font-size: 12.5px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .onb-hex.lit, .onboard-card { animation: none; } }
 
 /* ---------- Dialog ---------- */
 
@@ -716,13 +825,6 @@ textarea.input { height: auto; min-height: 76px; padding: 12px 14px; resize: ver
 .map-hint b { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--bg); color: var(--ink); font-size: 11px; }
 body:not([data-phase="empty"]) .map-hint, body.sheet-open .map-hint { display: none; }
 
-/* Onboarding marks */
-.onb-mark { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.onb-word { font: 700 26px/1 var(--font-display); color: var(--accent); letter-spacing: -.01em; }
-.onb-icon { align-self: center; width: 56px; height: 64px; clip-path: var(--hex-clip); background: var(--you-tint); display: grid; place-items: center; }
-.onb-icon svg { width: 26px; height: 26px; fill: none; stroke: var(--you); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.onboard-card .onb-text { text-align: center; align-items: center; }
-
 /* Welcome card on the first walk saved */
 .welcome-card {
   display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: var(--r-card);
@@ -742,27 +844,6 @@ body:not([data-phase="empty"]) .map-hint, body.sheet-open .map-hint { display: n
 .hood-head .hood-hex { width: 34px; height: 39px; }
 .hood-head > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .hood-head .title { font: 700 22px/1.1 var(--font-display); }
-.firsts-progress { display: flex; flex-direction: column; gap: 8px; }
-.firsts-progress .top { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; }
-.firsts-progress .top span { color: var(--muted); }
-.firsts-progress .progress-steps span { height: 6px; border-radius: 3px; }
-.firsts { display: flex; flex-direction: column; gap: 6px; }
-.first {
-  display: flex; align-items: center; gap: 12px; padding: 10px 4px;
-  border: 0; border-radius: var(--r-tile); background: transparent; color: var(--ink); text-align: left;
-}
-.first .mark { flex: none; width: 24px; height: 28px; clip-path: var(--hex-clip); display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--line); }
-.first .mark > i { width: 20px; height: 24px; clip-path: var(--hex-clip); background: var(--surface); }
-.first > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.first b { font-size: 14.5px; }
-.first small { font-size: 12.5px; color: var(--muted); }
-.first.done .mark { background: var(--you); color: var(--on-you); }
-.first.done b { color: var(--muted); font-weight: 600; }
-.first.next { padding: 12px 14px; border: 2px solid var(--accent); background: var(--tint); }
-.first.next .mark { background: var(--accent); color: var(--on-accent); }
-.first .go { flex: none; font-size: 13px; font-weight: 700; color: var(--accent-ink); }
-button.first:disabled { cursor: default; }
-
 /* Kicker over a title: "A welcome from a neighbour" */
 .kicker { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-ink); }
 
@@ -1231,3 +1312,97 @@ button.rank-row.tap:active { background: var(--surface-2); }
 .name-link { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .chip.status.me { background: var(--you-tint); color: var(--you); }
 .badge .when { font-size: 9px; color: var(--muted); }
+
+/* ---------- First walk: the warm-up and the summary ---------- */
+
+.warm-of { display: none; margin-left: auto; font: 500 15px/1 var(--font-display); color: var(--muted); font-variant-numeric: tabular-nums; }
+.warm-of b { font-weight: 700; color: var(--ink); }
+.warm-first { display: none; flex-direction: column; gap: 4px; }
+.warm-first .card-title { font-size: 20px; line-height: 1.15; }
+.warm-first .card-body { font-size: 14px; line-height: 1.4; }
+body.first-walk .phase-warm .warm-of { display: inline; }
+body.first-walk .phase-warm .timer, body.first-walk .phase-warm .big-line { display: none; }
+body.first-walk .phase-warm .warm-first { display: flex; }
+body.first-walk .phase-warm .progress, body.first-walk .phase-warm .progress-fill { height: 8px; border-radius: 4px; }
+body.first-walk[data-phase="warm"] .toast { top: calc(var(--top) + 190px); }
+
+.first-summary { gap: 18px; }
+.summary-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.summary-title { font: 700 24px/1.1 var(--font-display); }
+.badge-chip {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px 0 6px;
+  border-radius: 17px; background: var(--tint); color: var(--accent-ink); font-size: 12.5px; font-weight: 700;
+}
+.badge-chip .hex-badge.hot { width: 22px; height: 25px; font-size: 9px; }
+.first-summary .tile-num { font-size: 22px; }
+.first-summary .tile-lbl { font-size: 12.5px; }
+.first-summary #summaryExtra:empty, .first-summary #summaryPlan:empty { display: none; }
+.sum-plan { display: flex; flex-direction: column; gap: 18px; }
+.sum-plan-block { display: flex; flex-direction: column; gap: 8px; }
+.sum-plan h2 { margin: 0; font-size: 15px; font-weight: 700; }
+.sum-plan-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.sum-plan .seg button { height: 44px; }
+.sum-plan .hs-chip { height: 44px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Your walking days, under the stats card when the matchup pills aren't up (signed out too) */
+.week-float { position: absolute; top: calc(100% + 8px); right: 0; }
+.week-float .hs-pill { height: 34px; font-size: 12.5px; }
+body:not([data-phase="idle"]) .week-float, body.comparing .week-float, body.home-on .week-float, body.sheet-open .week-float { display: none; }
+body.week-on[data-phase="idle"] .toast { top: calc(var(--top) + 148px); }
+
+/* The first loop, before any walk */
+.first-loop .seg { margin-top: 2px; }
+.first-loop > .btn.outline { margin-top: 2px; }
+body[data-phase="empty"].smart-on .phase-empty .card-body { display: none; }
+
+/* ---------- Explore Scoop ---------- */
+
+.explore { gap: 16px; }
+.ex-progress { display: flex; flex-direction: column; gap: 8px; }
+.ex-progress-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13.5px; }
+.ex-progress-top span { color: var(--muted); }
+.ex-hexes { display: flex; justify-content: space-between; gap: 2px; }
+.ex-hexes span { flex: 0 1 17px; aspect-ratio: 17 / 20; clip-path: var(--hex-clip); background: var(--line); }
+.ex-groups { display: flex; flex-direction: column; }
+.ex-group { border-top: 1px solid var(--line); }
+.ex-head {
+  width: 100%; min-height: 52px; padding: 0; border: 0; background: transparent; color: var(--ink);
+  display: flex; align-items: center; gap: 10px; text-align: left;
+}
+.ex-head b { flex: 1; font-size: 15px; }
+.ex-dot { flex: none; width: 16px; height: 18px; clip-path: var(--hex-clip); }
+.ex-count { font-size: 13px; color: var(--muted); }
+.ex-chev { flex: none; width: 16px; height: 16px; background: var(--muted); clip-path: polygon(20% 35%, 50% 65%, 80% 35%, 88% 43%, 50% 80%, 12% 43%); transition: transform .2s; }
+.ex-head[aria-expanded="true"] .ex-chev { transform: rotate(180deg); }
+.ex-items { display: flex; flex-direction: column; padding-bottom: 6px; }
+.ex-item { display: flex; align-items: center; gap: 12px; min-height: 52px; }
+.ex-mark { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff; }
+.ex-item.done .ex-mark { border: 0; background: var(--friend); }
+.ex-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ex-title { font-size: 14px; font-weight: 600; }
+.ex-item.done .ex-title { color: var(--muted); }
+.ex-text small { font-size: 12.5px; color: var(--muted); }
+.btn.outline.ex-go { flex: none; height: 36px; padding: 0 12px; border-radius: 18px; font-size: 12.5px; }
+/* "Show me": what it points at glows for a moment */
+.ex-flash { animation: ex-flash 1.6s ease-out; }
+@keyframes ex-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--you); } 100% { box-shadow: 0 0 0 3px transparent; } }
+
+/* ---------- One tip at the right moment ---------- */
+
+.tip {
+  position: fixed; z-index: 1450;
+  display: flex; flex-direction: column; gap: 8px; padding: 16px;
+  border-radius: var(--r-card); background: #1E1A16; color: #F5F0E8;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25); animation: pop .3s ease-out;
+}
+.tip-kicker { font-size: 12px; font-weight: 700; color: #F49E5E; }
+.tip-title { font: 700 18px/1.15 var(--font-display); }
+.tip-body { font-size: 13.5px; line-height: 1.4; color: #E6DDD0; }
+.tip-actions { display: flex; gap: 8px; margin-top: 4px; }
+.tip-try { height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: #F5F0E8; color: #1E1A16; font-weight: 700; font-size: 14px; }
+.tip-later { height: 44px; padding: 0 14px; border: 0; background: transparent; color: #F5F0E8; font-weight: 600; font-size: 14px; }
+.tip-arrow { position: absolute; width: 14px; height: 14px; background: #1E1A16; transform: rotate(45deg); left: calc(var(--arrow, 50%) - 7px); bottom: -7px; }
+.tip.beside .tip-arrow { left: auto; right: -7px; bottom: auto; top: calc(var(--arrow, 50%) - 7px); }
+.tip-anchor { box-shadow: 0 0 0 4px var(--you), var(--shadow-button) !important; position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .tip, .ex-flash { animation: none; } }

@@ -40,6 +40,7 @@ experience (a distance, a time limit, a zoom level), it's given. Sources are
 22. [Next steps](#22-next-steps)
 23. ["My district" removed](#23-my-district-removed-2026-11-21)
 24. [Smart home](#24-smart-home-2026-11-28)
+25. [From install to a second walk](#25-from-install-to-a-second-walk-2026-12-04)
 
 ---
 
@@ -147,6 +148,7 @@ Map (always underneath)
 ├── Bottom row: [Me] [Start/Stop walk] [Friends]
 │
 ├── Me sheet
+│   ├── Explore Scoop sheet (also from Settings → Help)
 │   ├── Settings sheet (gear)
 │   │   └── Privacy zones sheet
 │   ├── Sign in sheet (if signed out)
@@ -161,7 +163,9 @@ Map (always underneath)
 ├── Check in sheet
 ├── Landmark sheet (several modes: leave · list on hex · found · secret · yours)
 ├── Walk saved (summary) sheet
-├── Onboarding (first launch; 4 cards + "Location is off")
+├── Onboarding (first launch; welcome · what's inside · how your map works ·
+│   private by default · plan your first walk, + "Location is off")
+├── Tip (one at most a day, after a walk, pointing at a button)
 └── Confirmation dialog (destructive actions)
 ```
 
@@ -338,9 +342,12 @@ Opened from the Me button.
      "Pick a username to finish signing in", "Walks mostly in Zamalek", or
      "@username".
 2. **Three tiles**: score · day streak · best streak.
+   - **Explore Scoop** › "5 of 16 tried" (opens the Explore Scoop sheet, §25).
+     It replaced "Your first week"; the neighbourhood firsts are ticked off
+     inside it.
 3. **Signed-out promo** (tinted green panel, only when signed out): **"Walk with
    friends"** / "Sign in to compare maps, climb your district's ranks and race in
-   challenges. Your map stays on this phone either way." / button _Sign in_ (or
+   challenges." / button _Sign in_ (or
    _Finish signing in_).
 4. **Trends panel**: title (e.g. "New hexes · weekly") + span ("12 weeks") ·
    readout line · bar chart (tap a bar to read it; the current period is
@@ -408,6 +415,12 @@ Opened from the gear in Me. Title "Settings" with a close (✕) button.
    - Toggle (Android only): **Remind me to start a walk** / "When your phone
      notices you walking", with a footnote on limits.
    - Platform tip (see §3).
+   - **Walk reminder · Tomorrow, 8:00** › _Cancel_ (Android, only while a
+     reminder from the first-walk plan or a walk summary is set).
+3a. **HELP**
+   - Toggle **Tips** / "One a day at most, about something you haven't tried
+     yet" (on by default).
+   - **Explore Scoop** › (the sheet in §25).
 4. **PRIVACY & DATA** (list card)
    - Privacy zones › "0 of 3"
    - Import GPX › "Last 7 days"
@@ -428,8 +441,7 @@ Opened from the gear in Me. Title "Settings" with a close (✕) button.
      on the map to leave a landmark there". Turning it on closes Settings with
      the toast "Admin mode · tap the map to place a landmark". Remembered on
      the device.
-6. Footnote: "Your map, walks, trends and privacy zones stay on this phone.
-   Signed in, friends see which hexes you've explored — never when, and never
+6. Footnote: "Signed in, friends see which hexes you've explored — never when, and never
    your route."
 
 ### 8.3 Privacy zones
@@ -630,6 +642,24 @@ Walk saved · 18:42
 The swatches use heat colours: ember for new, orange for warmed. Only the first
 new badge is shown if several were earned at once.
 
+**The first walk** has its own layout (board 4 of the onboarding design):
+
+```
+Walk saved                    [⬢ Badge · First steps]
+[0.6 km distance] [6 new hexes] [7 min time]
+┌ A step closer to local ───────────── 1 / 5 ┐   (signed out or in; appears after 2 s)
+How many days a week?                    ●○
+[2 days][3 days][4 days][5 days][7 days]
+A weekly aim, not a streak. Miss a day and nothing is lost.
+Same time tomorrow?
+(Tomorrow, 18:12) (Sunday, 18:12) (Not now)
+One reminder on this phone, nothing more.          (web: "Adds it to your calendar. Nothing is sent to Scoop.")
+[          Meet your neighbourhood          ]     (opens Explore at Neighbourhood; Done without community features)
+```
+
+The aim starts at 2 days. The time chips set one reminder (Android) or save a
+calendar event (web, `scoop-walk.ics`).
+
 ---
 
 ### 8.9 Profile
@@ -662,17 +692,22 @@ friends can see it. Ask them for an invite to compare maps."
 
 ### Onboarding (first launch, empty map only)
 
-A centred card pinned to the bottom over a gradient dim, with step dots above
-the buttons (the active dot stretches to a 22px ember pill).
+A card pinned to the bottom over a gradient dim, the real map behind it, with
+step dots above the buttons (the active dot stretches to a 22px ember pill).
+Back steps back through the cards. `onboard.js`.
 
-| # | Title | Body | Visual | Buttons |
-| --- | --- | --- | --- | --- |
-| 1 | Every walk warms your neighbourhood | Each street-sized hex you walk lights up. Your neighbours are warming theirs too, and together you warm up your district. | "scoop" wordmark in ember over the 5 heat-band hexes | Next |
-| 2 | Private by default | Your map lives on this phone. Scoop never draws or uploads your routes. Neighbours only ever see "an explorer", and friends are up to you. | Lock in a blue-tinted hexagon | Next |
-| 3 | Scoop needs your location while you walk | It lights up hexes and shows you what's nearby. Your location and routes stay on this phone; Scoop only looks up totals for your area. | Pin in a blue-tinted hexagon | Allow location · Not now |
-| — | Location is off | Scoop can't light up hexes without it. Allow location for this site in your browser settings (app: Settings → Apps → Scoop → Location), then come back. | — | Try again · Look around the map |
+| # | Title | What's on it | Buttons |
+| --- | --- | --- | --- |
+| 1 | Walk your city. Watch it warm up. | "scoop" over five heat hexes lighting up in turn; "Every street-sized hex you walk lights up on your map…"; three numbered steps: see what's inside · allow location, keep your routes private · plan your first walk | Show me around · Skip the tour (→ 4) |
+| 2 | What's inside | Four tabs (Walk · Your map · Neighbourhood · People), each a drawing and four features; "It's all in Me → Explore Scoop later." | Next |
+| 3 | Hexes cool when you stay away | Today → 2 months on → One walk later (+pts); a hex you've never walked +1 pt · your regulars worth more · each walk earns back what cooled off | Next |
+| 4 | Private by default | Your walk → what friends see (hexes, no route); "Scoop needs your location while you walk…"; four checks: no account needed · signed in, friends see which hexes, never when and never your route · neighbours see "an explorer" · privacy zones | Allow location · Not now |
+| 5 | When's your first walk? | I'm out now · Later today (6 pm, or ~2 h ahead) · Tomorrow 8:00 · Next weekend Sat 9:00 | Show me a loop (out now) / Remind me tomorrow at 8:00 (Android) / Add to calendar (web) · Not now |
+| — | Location is off | Scoop can't light up hexes without it… | During the tour: Try again · Not now (both back to 5). Later: Try again · Look around the map |
 
-"Location is off" also appears any time location permission is denied.
+The tour is over (`scoop.onboarded.v1`) once card 4 is answered, so closing the
+app on card 5 doesn't show it again. "Location is off" also appears any time
+location permission is denied.
 
 ### Confirmation dialog
 
@@ -731,13 +766,25 @@ the counts.
 
 ### First walk
 
-1. Launch → onboarding 1–4 → _Allow location_ → system permission prompt.
-2. Map centres on you (zoom 16). Card: "Your map is waiting".
-3. _Start walk_ → card "Waiting for better GPS" (if needed) → "Warming up, 100 m"
-   with a progress bar.
-4. At 100 m: "Recording", and the first 100 m's hexes appear in mint.
-5. _Stop walk_ → Walk saved sheet (first badge: _First steps_) → _Done_.
-6. Card switches to the idle stats with a 100% warm bar.
+1. Launch → onboarding (§9) → _Allow location_ → system permission prompt →
+   _When's your first walk?_
+2. _I'm out now_ → _Show me a loop_: the home card "Your first loop · 15 minutes
+   from here · 1.3 km", "Every street on it is new to your map. No need to follow
+   it exactly: any walk counts.", 15 / 20 / 30 min and _Walk my own way_. Start
+   walk says "Start this loop · 16 min · 1.3 km". (A later time sets a reminder
+   or a calendar event instead; the map waits with the same card.)
+3. _Start walk_ → "Waiting for better GPS" (if needed) → "Warming up · 62 / 100 m"
+   / "Your first hexes light up at 100 m" / "Keep going. Everything from where
+   you started counts, so the dashed ones are already yours." The hexes walked
+   so far are outlined dashed in ember.
+4. At 100 m: "Recording", and the dashed hexes fill in.
+5. _Stop walk_ → the first-walk summary (§8.8): First steps badge, a weekly aim
+   (2 days), _Same time tomorrow?_
+6. Under the stats card: "●○ 1 of 2 days this week" (signed out too; signed in
+   and in a known district it's one of the two pills).
+7. Day two: the reminder "Your walk, as planned" (_Start walk_ / _Not today_), and
+   a home card "Picks up from yesterday · Next to your first walk", a loop that
+   touches the first walk's hexes.
 
 ### Forgot to start
 
@@ -1073,6 +1120,7 @@ check-in).
 | --- | --- | --- | --- |
 | Walk in progress (foreground service) | Scoop is recording your walk | Tap to return to the map | — |
 | Walk reminders | Out for a walk? | Tap to start recording, so the hexes you pass count. | Start walk |
+| Walk reminders (one you planned) | Your walk, as planned | A 15-minute loop from your door is ready. / A 20-minute loop that starts next to yesterday's hexes is ready. | Start walk · Not today (tapping it opens the map) |
 | Landmarks | 🌅 _Landmark title_ (or "N landmarks here") | A landmark here, left by Name. Tap to check it for +2 pts. | Check it |
 | Friends passing you | Sara passed you (or "Sara and Omar passed you") | You're #3 of 6 friends now. A walk wins it back. | Opens Friends → Ranks, friends board, Now |
 
@@ -1283,7 +1331,7 @@ Live function bodies were checked against the repo and match (live stores them w
   "warms Zamalek".
 - **First walk saved**: an ember card "Welcome to Zamalek · You're its 47th explorer", nearby landmarks, and
   **Meet your neighbourhood** instead of Done.
-- **Your first week** sheet (also from Me until you're a local): six neighbourhood firsts (first walk, make
+- **Your first week** sheet (also from Me until you're a local; replaced by Explore Scoop in §25): six neighbourhood firsts (first walk, make
   it home, find a neighbour's landmark, walk with someone, coffee check-in, leave a welcome), the next one
   highlighted with "Go ›".
 - **Welcome landmarks**: "Point newcomers here" when leaving a landmark (on by default). Newcomers are pointed
@@ -1485,3 +1533,50 @@ Signed in and in a known district, the stats card at the top becomes two pills: 
 
 Not done: no analytics yet, so whether the cards lead to more walks isn't measured (log "opened while idle" and
 "started a walk, from which card"). "Same time again?" works only in the Android app.
+
+---
+
+## 25. From install to a second walk (2026-12-04)
+
+Built from the design canvas "Scoop onboarding mockups" (boards A–D, 1–5, Explore Scoop, One tip at the right
+moment). The aim: a first walk on day one and a second on day two, without explaining everything up front.
+
+**What's new**
+
+- **The tour** (`onboard.js`, §9): welcome, what's inside (four tabs), how your map works, privacy with the location
+  request, and a plan for the first walk. _Skip the tour_ goes straight to privacy.
+- **Plan your first walk**: now, later today, tomorrow at 8, or next weekend. Android sets one local notification;
+  the web downloads a calendar event (`.ics` with an alert at the start time). Settings shows the reminder with
+  _Cancel_.
+- **The first loop**: before any walk the home card is "Your first loop", with the lengths and _Walk my own way_.
+  The default is 15 minutes for the first two walks.
+- **The warm-up on the first walk**: "62 / 100 m", the first hexes outlined dashed, no timer.
+- **The first summary**: tiles, the First steps chip, the neighbourhood card, a weekly aim (default 2 days, for
+  everyone now) and _Same time tomorrow?_
+- **Your walking days** under the stats card once you've walked, signed out too.
+- **Day two**: the reminder "Your walk, as planned" with _Start walk_ / _Not today_; the loop card says "Picks up from
+  yesterday · Next to your first walk" when its loop touches the first walk's hexes.
+- **Explore Scoop** (`explore.js`), from Me and Settings → Help: every feature grouped as in the tour (Walk, Your
+  map, Neighbourhood, People, Privacy), ticked off once used, each with _Show me_ (opens the screen and highlights the
+  control, or says where to look). Signed out, account features say _Sign in_. "N of M tried" with a hex per item.
+  It replaces "Your first week"; the five firsts are items in it.
+- **One tip at the right moment**: from the second walk on, at most one a day, after a walk is saved and the map is
+  free: a dark bubble pointing at the button (Check in, Leave a landmark, Friends or Me) with _Try it_ / _Later_.
+  _Later_ brings that tip back after 1, then 3, then 7 days. Settings → Help → Tips turns them off.
+
+**Where it's kept** (all on the phone): `scoop.tried.v1` (what you've used, for Explore), `scoop.tips.v1` (tips
+off, last shown, snoozed), `scoop.walkRemind.v1` (the planned reminder), `scoop.weekAim.v1`, `scoop.onboarded.v1`.
+
+**Decisions**
+
+- The real map and the app's own components stand in for the mockups' drawn map; the tour's drawings use the
+  map's colours (blue loop, ember hexes, violet community, dashed "?" landmarks).
+- "Six firsts" in the design is "Five firsts": the app has five.
+- "[N] streets" became a hex count, which is what the loop planner scores.
+- "Next to your first loop" is "Next to your first walk", and only when the loop really touches those hexes.
+- Tapping the planned-walk notification opens the map; only _Start walk_ starts recording.
+- The privacy card avoids saying anything stays on the phone: signed in, walks (times, km) and hexes sync.
+
+**Tested**: `node --test tests/social-core.test.mjs` (first-walk times, calendar file, tips), and headless Chrome at
+390×844 in light and dark: the tour, a simulated first walk (warm-up, summary), Explore, Settings, day two and a
+tip.
