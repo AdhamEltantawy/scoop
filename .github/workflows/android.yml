@@ -49,8 +49,7 @@ jobs:
           cache: gradle
 
       # The private key from the SCOOP_KEYSTORE_BASE64 and SCOOP_KEYSTORE_PASSWORD
-      # repository secrets. Until they're added, the key in the repo, which is
-      # public and is being retired (docs/production-plan.md, task 1).
+      # repository secrets. Without them the build stops: there's no other key.
       # Its certificate goes into the app (build.js) and the release notes, so
       # installed apps can tell when a release needs a fresh install.
       - name: Signing key
@@ -59,19 +58,18 @@ jobs:
           KEYSTORE_B64: ${{ secrets.SCOOP_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.SCOOP_KEYSTORE_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            ks="$RUNNER_TEMP/scoop.keystore"
-            pw="$KEYSTORE_PASSWORD"
-            echo "$KEYSTORE_B64" | base64 -d > "$ks"
-            {
-              echo "SCOOP_KEYSTORE=$ks"
-              echo "SCOOP_KEYSTORE_PASSWORD=$pw"
-              echo "SCOOP_KEY_PASSWORD=$pw"
-            } >> "$GITHUB_ENV"
-          else
-            ks=android/app/scoop.keystore
-            pw=scoopapp
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Add the SCOOP_KEYSTORE_BASE64 and SCOOP_KEYSTORE_PASSWORD repository secrets (README, Signing)."
+            exit 1
           fi
+          ks="$RUNNER_TEMP/scoop.keystore"
+          pw="$KEYSTORE_PASSWORD"
+          echo "$KEYSTORE_B64" | base64 -d > "$ks"
+          {
+            echo "SCOOP_KEYSTORE=$ks"
+            echo "SCOOP_KEYSTORE_PASSWORD=$pw"
+            echo "SCOOP_KEY_PASSWORD=$pw"
+          } >> "$GITHUB_ENV"
           signer=$(keytool -list -v -keystore "$ks" -storepass "$pw" -alias scoop | sed -n 's/^[[:space:]]*SHA256: //p')
           if ! echo "$signer" | grep -Eq '^([0-9A-F]{2}:){31}[0-9A-F]{2}$'; then
             echo "::error::Couldn't read the signing certificate (alias scoop)."
