@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.adhameltantawy.scoop",
+      "sha256_cert_fingerprints": [
+        "70:BB:19:B4:E3:E5:51:F1:89:C2:BF:7C:49:A6:E5:5D:66:4D:83:1E:64:20:5E:0D:82:A1:17:B8:CF:E2:4D:B4"
+      ]
+    }
+  }
+]

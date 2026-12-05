@@ -682,12 +682,23 @@
   // Supabase warns against awaiting its own calls inside this callback.
   sb.auth.onAuthStateChange((_event, next) => setTimeout(() => setSession(next), 0));
 
-  // Invite links: …/scoop/?invite=CODE
-  const inviteFromUrl = core.parseInvite(new URLSearchParams(location.search).get('invite'));
-  if (inviteFromUrl) {
-    saveJSON(INVITE_KEY, inviteFromUrl);
-    history.replaceState(null, '', location.pathname);
+  // Invite links: …/scoop/?invite=CODE, in the browser's address or, in the
+  // Android app, handed over by app.js ('scoop:link').
+  function takeInvite(params) {
+    const code = core.parseInvite(params.get('invite'));
+    if (code) saveJSON(INVITE_KEY, code);
+    return code;
   }
+  if (takeInvite(new URLSearchParams(location.search))) history.replaceState(null, '', location.pathname);
+  document.addEventListener('scoop:link', (e) => {
+    if (!takeInvite(e.detail.params)) return;
+    if (profile) acceptPendingInvite();
+    else {
+      // Kept until you're signed in, like an invite opened in the browser.
+      toast('Sign in to add the friend who invited you', 4000);
+      openSignIn();
+    }
+  });
 
   // A personal invite can carry a welcome landmark: the first one you're pointed to.
   const WELCOME_FROM_KEY = 'scoop.welcomeFrom.v1';

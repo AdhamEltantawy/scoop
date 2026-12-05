@@ -18,6 +18,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Invite links (…/scoop/?invite=CODE, ?circle=CODE) open the app instead of the web
+                 app. Android checks https://adhameltantawy.github.io/.well-known/assetlinks.json
+                 (a copy is in android/assetlinks.json). Only /scoop/ itself, so links to
+                 privacy.html still open in the browser. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="adhameltantawy.github.io" android:path="/scoop/" />
+                <data android:scheme="https" android:host="adhameltantawy.github.io" android:path="/scoop" />
+            </intent-filter>
         </activity>
 
         <!-- Walk reminders: walking started/stopped, the delayed check, and re-registering after a reboot or update. -->

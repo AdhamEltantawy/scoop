@@ -1171,6 +1171,13 @@
     q.delete('circle');
     history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : ''));
   }
+  // The same link opening the Android app (app.js).
+  document.addEventListener('scoop:link', (e) => {
+    const code = core.parseCircleInvite(e.detail.params.get('circle'));
+    if (!code) return;
+    saveJSON(INVITE_KEY, code);
+    acceptInvite();
+  });
 
   async function acceptInvite() {
     const code = loadJSON(INVITE_KEY, null);

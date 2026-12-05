@@ -207,6 +207,16 @@ what's new in *notes*. The release notes include the APK's SHA-256.
 you to allow installs from your browser. Newer APKs install over the old one
 and keep your data.
 
+**Invite links open the app.** Friend and circle invites
+(`…/scoop/?invite=CODE`, `?circle=CODE`) open the Android app when it's
+installed, and the web app otherwise. Android checks
+`https://adhameltantawy.github.io/.well-known/assetlinks.json` when the app is
+installed. That file comes from the `AdhamEltantawy.github.io` repo, and a copy
+is in `android/assetlinks.json`; it names the release key's certificate, so
+update both if the key ever changes. Only `/scoop/` itself is claimed, so links
+to `privacy.html` still open in the browser. Some apps, like Instagram, open
+links in their own browser, and there the web app opens instead.
+
 **Updates:** the app checks the latest release when it opens (and when you come
 back to it, at most every 6 hours). If it's newer than the one you have, it says
 so and opens the release page; tap "Later" and it waits 3 days before asking
