@@ -246,17 +246,23 @@ switch existed can't be stopped.
 ```sh
 npm ci
 npm run android:sync          # copies the web app into android/
-cd android && ./gradlew assembleRelease
-# → android/app/build/outputs/apk/release/app-release.apk
+cd android && ./gradlew assembleDebug
+# → android/app/build/outputs/apk/debug/app-debug.apk
 ```
+
+A debug build is signed with Android's debug key, so it can't install over a
+release (uninstall first, or use another phone). It also counts as build 1, so
+the app gate asks it to update whenever `min_build` is set. `assembleRelease`
+needs the private key in `SCOOP_KEYSTORE` and `SCOOP_KEYSTORE_PASSWORD`.
 
 or run `npm run android:open` to work in Android Studio.
 
 **Signing:** CI signs with the private key in the `SCOOP_KEYSTORE_BASE64` and
 `SCOOP_KEYSTORE_PASSWORD` repository secrets (alias `scoop`, one password for
-the key and the store). Until they're added it falls back to
-`android/app/scoop.keystore`, which is public and is being retired: see task 1
-in `docs/production-plan.md`. Each release's notes name the certificate it's
+the key and the store). Without them, release builds fail: there's no key in
+the repo. (The key that used to be there, certificate `66:67:46:FA…`, is
+public and signed releases up to 1.0.143.) Keep the keystore file and its
+password backed up: losing either means everyone reinstalls. Each release's notes name the certificate it's
 signed with (*Signing certificate SHA-256*), and each build knows its own
 (`build.js`, written by `scripts/build-web.mjs` from `SCOOP_SIGNER`). That's how
 the app knows when a release needs a fresh install. Switching keys means

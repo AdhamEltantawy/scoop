@@ -18,22 +18,21 @@ android {
         }
     }
     signingConfigs {
-        // A fixed key checked into the repo, so each new APK installs over the
-        // previous one (keeping your data). Fine for a personal sideloaded app;
-        // override with SCOOP_KEYSTORE* environment variables for anything more.
-        scoop {
-            storeFile file(System.getenv('SCOOP_KEYSTORE') ?: 'scoop.keystore')
-            storePassword System.getenv('SCOOP_KEYSTORE_PASSWORD') ?: 'scoopapp'
-            keyAlias System.getenv('SCOOP_KEY_ALIAS') ?: 'scoop'
-            keyPassword System.getenv('SCOOP_KEY_PASSWORD') ?: 'scoopapp'
+        // Scoop's private release key, from the environment (CI gets it from
+        // the repository secrets). Never kept in the repo. Debug builds use
+        // Android's standard debug key.
+        release {
+            if (System.getenv('SCOOP_KEYSTORE')) {
+                storeFile file(System.getenv('SCOOP_KEYSTORE'))
+                storePassword System.getenv('SCOOP_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('SCOOP_KEY_ALIAS') ?: 'scoop'
+                keyPassword System.getenv('SCOOP_KEY_PASSWORD') ?: System.getenv('SCOOP_KEYSTORE_PASSWORD')
+            }
         }
     }
     buildTypes {
-        debug {
-            signingConfig signingConfigs.scoop
-        }
         release {
-            signingConfig signingConfigs.scoop
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
@@ -61,6 +60,18 @@ dependencies {
 }
 
 apply from: 'capacitor.build.gradle'
+
+// A release build without the private key fails here, instead of being
+// signed with some other key that testers' phones would refuse as an update.
+tasks.configureEach { t ->
+    if (t.name == 'preReleaseBuild') {
+        t.doFirst {
+            if (!System.getenv('SCOOP_KEYSTORE') || !System.getenv('SCOOP_KEYSTORE_PASSWORD')) {
+                throw new GradleException("Release builds need Scoop's private key: set SCOOP_KEYSTORE and SCOOP_KEYSTORE_PASSWORD (README, Signing). For a build to try on your own phone, use assembleDebug.")
+            }
+        }
+    }
+}
 
 try {
     def servicesJSON = file('google-services.json')
