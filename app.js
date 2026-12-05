@@ -1759,6 +1759,29 @@
       else App.minimizeApp();
     });
   }
+
+  // Invite links (…/scoop/?invite=CODE, ?circle=CODE) open the Android app
+  // when it's installed (App Links: the manifest, plus assetlinks.json at
+  // https://adhameltantawy.github.io/.well-known/). social.js and circles.js
+  // take the code from the 'scoop:link' event. A link already handled is
+  // skipped: Android hands the same launch link back when the app is reopened
+  // from recent apps.
+  if (App) {
+    const LINK_KEY = 'scoop.lastLink.v1';
+    const openLink = (url) => {
+      if (!url || url === localStorage.getItem(LINK_KEY)) return;
+      let params;
+      try { params = new URL(url).searchParams; } catch (e) { return; }
+      try { localStorage.setItem(LINK_KEY, url); } catch (e) { /* handled again next time, harmlessly */ }
+      document.dispatchEvent(new CustomEvent('scoop:link', { detail: { params } }));
+    };
+    App.addListener('appUrlOpen', (e) => openLink(e && e.url));
+    // The link that started the app, once every script is listening.
+    const launch = () => App.getLaunchUrl().then((r) => openLink(r && r.url)).catch(() => {});
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', launch);
+    else setTimeout(launch, 0);
+  }
+
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (backOverride) backOverride();
