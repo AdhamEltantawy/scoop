@@ -32,6 +32,8 @@ jobs:
   build:
     needs: test
     runs-on: ubuntu-latest
+    outputs:
+      signer: ${{ steps.signing.outputs.signer }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -46,24 +48,43 @@ jobs:
           java-version: 21
           cache: gradle
 
+      # The private key from the SCOOP_KEYSTORE_BASE64 and SCOOP_KEYSTORE_PASSWORD
+      # repository secrets. Until they're added, the key in the repo, which is
+      # public and is being retired (docs/production-plan.md, task 1).
+      # Its certificate goes into the app (build.js) and the release notes, so
+      # installed apps can tell when a release needs a fresh install.
+      - name: Signing key
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.SCOOP_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SCOOP_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            ks="$RUNNER_TEMP/scoop.keystore"
+            pw="$KEYSTORE_PASSWORD"
+            echo "$KEYSTORE_B64" | base64 -d > "$ks"
+            {
+              echo "SCOOP_KEYSTORE=$ks"
+              echo "SCOOP_KEYSTORE_PASSWORD=$pw"
+              echo "SCOOP_KEY_PASSWORD=$pw"
+            } >> "$GITHUB_ENV"
+          else
+            ks=android/app/scoop.keystore
+            pw=scoopapp
+          fi
+          signer=$(keytool -list -v -keystore "$ks" -storepass "$pw" -alias scoop | sed -n 's/^[[:space:]]*SHA256: //p')
+          if ! echo "$signer" | grep -Eq '^([0-9A-F]{2}:){31}[0-9A-F]{2}$'; then
+            echo "::error::Couldn't read the signing certificate (alias scoop)."
+            exit 1
+          fi
+          echo "Signing certificate SHA-256: $signer"
+          echo "SCOOP_SIGNER=$signer" >> "$GITHUB_ENV"
+          echo "signer=$signer" >> "$GITHUB_OUTPUT"
+
       - name: Build web app and sync into Android project
         run: |
           npm ci
           npm run android:sync
-
-      # Optional: sign with your own key by adding SCOOP_KEYSTORE_BASE64 and
-      # SCOOP_KEYSTORE_PASSWORD repository secrets. Otherwise the key in the
-      # repo is used.
-      - name: Use private signing key if configured
-        env:
-          KEYSTORE_B64: ${{ secrets.SCOOP_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.SCOOP_KEYSTORE_PASSWORD }}
-        if: env.KEYSTORE_B64 != ''
-        run: |
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/scoop.keystore"
-          echo "SCOOP_KEYSTORE=$RUNNER_TEMP/scoop.keystore" >> "$GITHUB_ENV"
-          echo "SCOOP_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "SCOOP_KEY_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Build APK
         working-directory: android
@@ -90,15 +111,18 @@ jobs:
         with:
           name: scoop-apk
 
+      # update.js reads the "Signing certificate SHA-256" line: keep its wording.
       - name: Release notes
         env:
           NOTES: ${{ inputs.notes }}
+          SIGNER: ${{ needs.build.outputs.signer }}
         run: |
           {
             if [ -n "$NOTES" ]; then printf '%s\n\n' "$NOTES"; fi
             echo "Download **scoop.apk** below on your Android phone and open it to install."
             echo
             echo "SHA-256: \`$(sha256sum scoop.apk | cut -d' ' -f1)\`"
+            echo "Signing certificate SHA-256: \`$SIGNER\`"
             echo "Built from ${{ github.sha }}."
           } > notes.md
 

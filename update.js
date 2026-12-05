@@ -7,6 +7,10 @@
  * offers the release page to download it from. "Later" holds the question for
  * a few days. The web app updates itself (sw.js), so this only runs in the
  * Android app. Offline, or if GitHub doesn't answer, nothing happens.
+ *
+ * A release signed with another key can't be installed over this one (the
+ * release notes name its certificate; build.js names this build's). Then it
+ * says so and offers a backup first, since a fresh install starts empty.
  */
 (() => {
   'use strict';
@@ -63,13 +67,28 @@
       if (document.body.classList.contains('walking') || !document.getElementById('dialog').hidden) { lastCheck = 0; return; }
 
       asking = true;
-      const choice = await S.confirmDialog({
-        title: 'A new version of Scoop is out',
-        body: `You have ${info.version}; ${String(release.tag_name).replace(/^v/, '')} is ready. Download scoop.apk from the page that opens and install it over this one. Your map and walks stay.`,
+      const latest = String(release.tag_name).replace(/^v/, '');
+      const mySigner = (window.SCOOP_BUILD || {}).signer;
+      const question = core.signedByOtherKey(mySigner, release.body) ? {
+        title: 'This update needs a fresh install',
+        body: `From ${latest}, Scoop is signed with its own private key, so Android can't install it over ${info.version}. Export a backup and save it to Drive or Files. Then uninstall Scoop, install the new one and restore the backup in Settings. Privacy zones aren't in backups: draw them again before you restore.`,
+        extra: 'Export a backup',
         confirm: 'Get the update',
         tone: '',
         cancel: 'Later',
-      });
+      } : {
+        title: 'A new version of Scoop is out',
+        body: `You have ${info.version}; ${latest} is ready. Download scoop.apk from the page that opens and install it over this one. Your map and walks stay.`,
+        confirm: 'Get the update',
+        tone: '',
+        cancel: 'Later',
+      };
+      let choice = await S.confirmDialog(question);
+      // Back up, then the same question again: get the update now, or later.
+      while (choice === 'extra') {
+        await S.exportBackup();
+        choice = await S.confirmDialog(question);
+      }
       asking = false;
       if (choice === 'confirm') openRelease(releasePage(release));
       else rememberLater(release.tag_name);

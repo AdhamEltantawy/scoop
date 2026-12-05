@@ -1776,7 +1776,7 @@
     LocalNotifications,
     render, scheduleRender, toast, formatNum, cellAreaCached, haversine, openSheet, closeSheet, saveNow, emit,
     hexScoreTotal, hexLayer, confirmDialog, segmented, el, fill: fillEl, setIdentity, openMe, openSettings,
-    startWalk, locate, earnedBadges, renderBadges, requestLocation,
+    startWalk, locate, earnedBadges, renderBadges, requestLocation, exportBackup,
     setServerBadges: (m) => { serverBadges = m; },
     position: () => lastPos,
     // Stop a walk from re-centring the map on you (until you tap locate).
