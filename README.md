@@ -211,7 +211,9 @@ and keep your data.
 back to it, at most every 6 hours). If it's newer than the one you have, it says
 so and opens the release page; tap "Later" and it waits 3 days before asking
 about that version again. Builds made locally, rather than by CI, are never
-nagged. (`update.js`)
+nagged. A release signed with a different key can't be installed over the app,
+so then it says the update needs a fresh install and offers to export a backup
+first. (`update.js`)
 
 The Android app keeps recording a walk with the screen off. It shows a
 notification while a walk is running. When asked, allow location access
@@ -250,12 +252,15 @@ cd android && ./gradlew assembleRelease
 
 or run `npm run android:open` to work in Android Studio.
 
-**Signing:** builds are signed with `android/app/scoop.keystore`, which is
-checked into the repo so every build can upgrade the previous one. That's fine
-for a personal sideloaded app. To use a private key instead, add the
-`SCOOP_KEYSTORE_BASE64` and `SCOOP_KEYSTORE_PASSWORD` repository secrets (the
-key alias must be `scoop`). Switching keys means uninstalling once, so export a
-backup first.
+**Signing:** CI signs with the private key in the `SCOOP_KEYSTORE_BASE64` and
+`SCOOP_KEYSTORE_PASSWORD` repository secrets (alias `scoop`, one password for
+the key and the store). Until they're added it falls back to
+`android/app/scoop.keystore`, which is public and is being retired: see task 1
+in `docs/production-plan.md`. Each release's notes name the certificate it's
+signed with (*Signing certificate SHA-256*), and each build knows its own
+(`build.js`, written by `scripts/build-web.mjs` from `SCOOP_SIGNER`). That's how
+the app knows when a release needs a fresh install. Switching keys means
+uninstalling once, so export a backup first.
 
 ## Running it in a browser
 

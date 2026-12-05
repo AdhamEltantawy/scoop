@@ -559,6 +559,28 @@
     return a !== null && b !== null && b > a;
   }
 
+  /** A SHA-256 digest as 64 upper-case hex digits, from "ab:cd:…" or "abcd…"; null if it isn't one. */
+  function sha256Hex(s) {
+    const hex = String(s || '').replace(/[\s:]/g, '').toUpperCase();
+    return /^[0-9A-F]{64}$/.test(hex) ? hex : null;
+  }
+
+  /** The certificate a release's APK is signed with: CI writes it in the release notes. */
+  function releaseSigner(notes) {
+    const m = /Signing certificate SHA-256:\s*`?([0-9A-Fa-f:]+)`?/.exec(String(notes || ''));
+    return m ? sha256Hex(m[1]) : null;
+  }
+
+  /**
+   * Whether Android would refuse to install a release over this build, because
+   * it's signed with another key. False when either certificate is unknown.
+   */
+  function signedByOtherKey(mySigner, notes) {
+    const mine = sha256Hex(mySigner);
+    const theirs = releaseSigner(notes);
+    return mine !== null && theirs !== null && mine !== theirs;
+  }
+
   /**
    * The H3 cells covering a lat/lng box at `res`. The points go in as
    * [lat, lng] with isGeoJson false: passing true reads them as [lng, lat]
@@ -940,7 +962,7 @@
     landmarksToAlert, landmarkRating, pruneAlerted, ordinal,
     FIRSTS, FIRST_GLYPHS, newFirsts, walkHeadline, NEAR_METERS, WARMTH_GOAL, firstsDone, nextFirst, pickWelcome, walkDistance,
     WEEKDAYS, CHECK_IN_BEFORE_MS, CHECK_IN_AFTER_MS, circleSchedule, nameList, whoIsIn, walkWhen, checkInOpen, togetherHexes,
-    parseCircleInvite, releaseNumber, updateAvailable, boxCells, gpxImportProblem, GPX_MAX_AGE_MS,
+    parseCircleInvite, releaseNumber, updateAvailable, sha256Hex, releaseSigner, signedByOtherKey, boxCells, gpxImportProblem, GPX_MAX_AGE_MS,
     placeCounts, placesLine, placesTree, rankPassMessage,
   };
 });
