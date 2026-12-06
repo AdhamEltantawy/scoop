@@ -17,16 +17,16 @@ jobs:
   test:
     uses: ./.github/workflows/test.yml
 
-  deploy:
+  # Build and upload in one job, deploy in the next (as GitHub's own Pages
+  # template does). In one job, deploy-pages asked for the artifact within half
+  # a second of the upload and sometimes found none yet ("No artifacts named
+  # github-pages", December 2026); a new job starts well after it's listed.
+  build:
     needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      pages: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -44,5 +44,15 @@ jobs:
         with:
           path: www
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
