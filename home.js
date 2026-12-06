@@ -124,6 +124,8 @@
   let warmthBefore = null;
   /** The loop you set off on: drawn as a guide while you walk. */
   let guide = null;
+  /** Which walk this is (1 for your first), from its start, so walk_start and walk_end match. */
+  let walkNth = null;
   /** Set by "Walk my own way" just before the walk starts. */
   let freeWalk = false;
   /** The card pushed down to its top line, and which card that was (a new one comes back up). */
@@ -1192,10 +1194,12 @@
     guide = l && !freeWalk && (kind === 'loop' || kind === 'back' || kind === 'fading') ? l.points : null;
     freeWalk = false;
     // The card showing when it started, and whether it follows that card's loop.
+    // A resumed walk was already counted when it started (and isn't in S.walks yet).
+    walkNth = S.walks.length + 1;
     if (from !== 'resume') {
       log('walk_start', {
         from, card: carded ? cardName(kind) : 'none', guided: !!guide,
-        loop_min: guide && l ? Math.round(l.minutes) : null, nth: S.walks.length + 1,
+        loop_min: guide && l ? Math.round(l.minutes) : null, nth: walkNth,
       });
     }
     showGuidePill();
@@ -1207,12 +1211,15 @@
     const { walk, saved, cells, restored } = e.detail || {};
     if (walk) {
       log('walk_end', {
-        saved: !!saved, restored: !!restored, guided: !!guide, nth: S.walks.length,
+        // The same number as its walk_start, saved or not.
+        saved: !!saved, restored: !!restored, guided: !!guide,
+        nth: walkNth || (saved ? S.walks.length : S.walks.length + 1),
         minutes: Math.round((walk.end - walk.start) / 60000), km: Math.round(walk.km * 100) / 100,
         new_hexes: walk.newCells || 0, warmed_hexes: Math.max(0, (cells || []).length - (walk.newCells || 0)),
       });
     }
     guide = null;
+    walkNth = null;
     showGuidePill();
     historyVersion++;
     // A walk in a district with a rival this week counts towards the matchup.
