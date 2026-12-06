@@ -396,6 +396,11 @@ can only call `report_error()`; 20 a day per device or account, 2,000 a day in
 all, and each call deletes reports older than 30 days (no `pg_cron` needed). The
 migration's header has the queries for reading them.
 
+_Also built (6 December 2026, `20261206000000_app_events.sql`, `events.js`):_
+app events (usage statistics), the same way: the app can only call
+`log_events()`; 500 a day per device or account, kept 180 days. See
+`docs/ui-ux-reference.md` §26.
+
 ## Phase 4: before announcing
 
 ### 13. Privacy notice, terms, fonts (you + code, S–M)

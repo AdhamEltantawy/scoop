@@ -31,6 +31,8 @@
     try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full: it's only ticks and tips */ }
   };
   const kit = () => window.scoopKit || null;
+  // App events (events.js): features tried for the first time, Explore opened, tips shown and answered.
+  const log = (name, props) => { if (window.scoopLog) window.scoopLog(name, props); };
   const signedIn = () => !!(kit() && kit().profile);
 
   // ---------- what there is ----------
@@ -150,6 +152,7 @@
     if (tried[what]) return;
     tried[what] = Date.now();
     save(TRIED_KEY, tried);
+    log('tried', { what, nth: Object.keys(tried).length });
   }
   document.addEventListener('scoop:tried', (e) => {
     const what = e.detail && e.detail.what;
@@ -209,6 +212,7 @@
   }
 
   async function open(group) {
+    log('explore_open', { group: group || 'none' });
     if (group) openGroup = group;
     S.openSheet('exploreSheet');
     render(quickState());
@@ -244,6 +248,7 @@
         const s = load(TIPS_KEY, {});
         s.off = !s.off;
         save(TIPS_KEY, s);
+        log('tips_toggle', { on: !s.off });
         toggle.setAttribute('aria-checked', String(!s.off));
         if (s.off) hideTip();
       },
@@ -309,7 +314,7 @@
       return visible($(t.anchor));
     });
     const key = core.pickTip(candidates, state, Date.now());
-    if (key && mapIsFree()) showTip(key);
+    if (key && mapIsFree()) showTip(key, { auto: true });
   }
   function stopWaiting() {
     tipWaitUntil = 0;
@@ -317,10 +322,12 @@
     tipTimer = null;
   }
 
-  function showTip(key) {
+  /** auto: picked after a walk (rather than from Explore's Show me). */
+  function showTip(key, { auto = false } = {}) {
     const t = TIPS[key];
     const anchor = $(t.anchor);
     hideTip();
+    log('tip_shown', { tip: key, auto });
     const now = Date.now();
     save(TIPS_KEY, { ...load(TIPS_KEY, {}), lastShown: now });
     tipAnchor = anchor;
@@ -330,10 +337,10 @@
       h('b', { class: 'tip-title', id: 'tipTitle' }, t.title),
       h('span', { class: 'tip-body', id: 'tipBody' }, t.body),
       h('div', { class: 'tip-actions' },
-        h('button', { type: 'button', class: 'tip-try', onclick: () => { hideTip(); t.act(); } }, 'Try it'),
+        h('button', { type: 'button', class: 'tip-try', onclick: () => { log('tip_answer', { tip: key, answer: 'try' }); hideTip(); t.act(); } }, 'Try it'),
         h('button', {
           type: 'button', class: 'tip-later',
-          onclick: () => { save(TIPS_KEY, core.tipLater(load(TIPS_KEY, {}), key, Date.now())); hideTip(); },
+          onclick: () => { log('tip_answer', { tip: key, answer: 'later' }); save(TIPS_KEY, core.tipLater(load(TIPS_KEY, {}), key, Date.now())); hideTip(); },
         }, 'Later')),
       h('span', { class: 'tip-arrow', 'aria-hidden': 'true' }));
     document.body.append(tipEl);

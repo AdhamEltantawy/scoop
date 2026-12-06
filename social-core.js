@@ -951,6 +951,45 @@
     return s;
   }
 
+  // ---------- app events (events.js; log_events() in the Supabase migration) ----------
+
+  const EVENT_NAME = /^[a-z][a-z_]{1,39}$/;
+  const EVENT_KEY = /^[a-z][a-z_]{0,29}$/;
+  const EVENT_QUEUE_MAX = 200;
+
+  /**
+   * An event's props as log_events() keeps them: up to 12 keys of [a-z_], each
+   * a boolean, a finite number (none with 4+ decimals, like a coordinate) or a
+   * string (80 characters, coordinates stripped). Anything else is left out.
+   */
+  function cleanEventProps(props) {
+    const out = {};
+    if (!props || typeof props !== 'object' || Array.isArray(props)) return out;
+    let n = 0;
+    for (const k of Object.keys(props).sort()) {
+      if (n >= 12) break;
+      const v = props[k];
+      if (!EVENT_KEY.test(k)) continue;
+      if (typeof v === 'boolean') out[k] = v;
+      else if (typeof v === 'number') {
+        if (!Number.isFinite(v) || Math.abs(v) >= 1e9 || /\.\d{4,}/.test(String(v))) continue;
+        out[k] = v;
+      } else if (typeof v === 'string') out[k] = v.replace(/-?\d{1,3}\.\d{4,}/g, '…').slice(0, 80);
+      else continue;
+      n++;
+    }
+    return out;
+  }
+
+  /** The queue with this event added, or unchanged if the name isn't one log_events() takes. Oldest dropped past the cap. */
+  function queueEvent(queue, name, props, at, session) {
+    if (!EVENT_NAME.test(String(name || ''))) return queue;
+    const ev = { name, at, props: cleanEventProps(props) };
+    if (session) ev.session = session;
+    const q = (Array.isArray(queue) ? queue : []).concat([ev]);
+    return q.length > EVENT_QUEUE_MAX ? q.slice(q.length - EVENT_QUEUE_MAX) : q;
+  }
+
   return {
     GREY_AFTER_DAYS, FADE_SOON_DAYS, FADE_MIN_HEXES, BACK_AFTER_DAYS, JUST_WALKED_MS,
     fadingSoon, weekWalkDays, pickHomeCard, inDays,
@@ -964,5 +1003,6 @@
     WEEKDAYS, CHECK_IN_BEFORE_MS, CHECK_IN_AFTER_MS, circleSchedule, nameList, whoIsIn, walkWhen, checkInOpen, togetherHexes,
     parseCircleInvite, releaseNumber, updateAvailable, sha256Hex, releaseSigner, signedByOtherKey, boxCells, gpxImportProblem, GPX_MAX_AGE_MS,
     placeCounts, placesLine, placesTree, rankPassMessage,
+    EVENT_QUEUE_MAX, cleanEventProps, queueEvent,
   };
 });

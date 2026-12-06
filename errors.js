@@ -13,6 +13,7 @@
   'use strict';
   const cfg = window.SCOOP_CONFIG || {};
   window.scoopReportError = () => {};
+  window.scoopClient = null;
   if (!cfg.supabaseUrl || !cfg.supabaseAnonKey || !window.fetch) return;
 
   const DEVICE_KEY = 'scoop.device.v1';
@@ -22,6 +23,10 @@
   const isNative = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
   const platform = isNative ? 'android' : 'web';
 
+  // No id yet: a new install, or an update from before ids (other Scoop data
+  // already here). events.js logs it as 'install'.
+  let fresh = false;
+  let upgrade = false;
   /** A random id for this install, so reports from one phone can be told apart. */
   function device() {
     try {
@@ -30,13 +35,16 @@
         const bytes = new Uint8Array(12);
         crypto.getRandomValues(bytes);
         id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+        upgrade = Object.keys(localStorage).some((k) => k.startsWith('scoop.'));
         localStorage.setItem(DEVICE_KEY, id);
+        fresh = true;
       }
       return id;
     } catch (e) {
       return null;
     }
   }
+  device();
 
   // "1.0.131" in the Android app; the web app is always the latest.
   let versionP = null;
@@ -59,6 +67,23 @@
     }
   }
 
+  /** POST to one of Scoop's database functions, as you when signed in (and as nobody if that token's refused). */
+  async function rpc(name, payload) {
+    const body = JSON.stringify(payload);
+    const call = (bearer) => fetch(`${base}/rest/v1/rpc/${name}`, {
+      method: 'POST',
+      headers: { apikey: cfg.supabaseAnonKey, Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
+      body,
+      keepalive: true,
+    });
+    const t = token();
+    const res = await call(t || cfg.supabaseAnonKey);
+    return res.status === 401 && t ? call(cfg.supabaseAnonKey) : res;
+  }
+
+  // Shared with events.js.
+  window.scoopClient = { platform, isNative, device, version, rpc, get fresh() { return fresh; }, get upgrade() { return upgrade; } };
+
   const stripCoords = (t) => String(t || '').replace(/-?\d{1,3}\.\d{4,}/g, '…');
 
   const seen = new Set();
@@ -74,21 +99,12 @@
       sent++;
       const id = device();
       if (!id) return;
-      const body = JSON.stringify({
+      await rpc('report_error', {
         kind, message, device: id,
         stack: stack ? stripCoords(stack).slice(0, 4000) : null,
         app_version: await version(),
         platform,
       });
-      const call = (bearer) => fetch(`${base}/rest/v1/rpc/report_error`, {
-        method: 'POST',
-        headers: { apikey: cfg.supabaseAnonKey, Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
-        body,
-        keepalive: true,
-      });
-      const t = token();
-      const res = await call(t || cfg.supabaseAnonKey);
-      if (res.status === 401 && t) await call(cfg.supabaseAnonKey);
     } catch (e) {
       // Reporting must never cause trouble of its own.
     }

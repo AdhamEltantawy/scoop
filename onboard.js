@@ -31,6 +31,9 @@
     try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full: the tour shows again, that's all */ }
   };
 
+  // App events (events.js): each step shown, skipping, the location answer and the first walk's plan.
+  const log = (name, props) => { if (window.scoopLog) window.scoopLog(name, props); };
+
   /** What's showing ('welcome' … 'plan', 'denied'), or null. */
   let step = null;
   /** The steps you came through, for the back button. */
@@ -164,7 +167,7 @@
         ["See what's inside: about a minute", 'Allow location, keep your routes private', 'Plan your first walk']
           .map((t, i) => h('li', {}, h('span', { 'aria-hidden': 'true' }, String(i + 1)), t))),
       dots(0),
-      actions(primary('Show me around', () => go('inside')), ghost('Skip the tour', () => go('privacy'))),
+      actions(primary('Show me around', () => go('inside')), ghost('Skip the tour', () => { log('tour_skip', {}); go('privacy'); })),
     ];
   }
 
@@ -238,8 +241,8 @@
           'Privacy zones hide home and work completely.'].map((t) => h('li', {}, glyph(CHECK), t))),
       dots(3),
       actions(
-        primary('Allow location', () => { done(); S.requestLocation(); go('plan'); }),
-        ghost('Not now', () => { done(); go('plan'); })),
+        primary('Allow location', () => { log('location_ask', { answer: 'allow' }); done(); S.requestLocation(); go('plan'); }),
+        ghost('Not now', () => { log('location_ask', { answer: 'not_now' }); done(); go('plan'); })),
     ];
   }
 
@@ -271,11 +274,13 @@
         : 'Saves an event to your calendar. Nothing is sent to Scoop.';
     const confirm = async () => {
       if (now) {
+        log('first_walk_plan', { when: 'now', how: 'now', ok: true });
         finish();
         if (!S.position()) S.requestLocation();
         return;
       }
       const ok = remind ? await home().remind(cur.at, cur.short, { first: true }) : home() && home().addToCalendar(cur.at, { first: true });
+      log('first_walk_plan', { when: cur.id, how: remind ? 'reminder' : 'calendar', ok: !!ok });
       if (ok) finish();
     };
     return [
@@ -323,6 +328,7 @@
 
   /** Show a step; `remember` keeps the one you're leaving for the back button. */
   function go(next, remember = true) {
+    if (step !== next) log('tour_step', { step: next });
     if (step && remember && step !== next) trail.push(step);
     step = next;
     // The plan needs home.js for reminders and calendars; without it, the tour ends here.
@@ -343,6 +349,7 @@
   }
 
   function finish() {
+    log('tour_done', { at: step || 'none' });
     save(ONBOARDED_KEY, true);
     inFlow = false;
     hide();
