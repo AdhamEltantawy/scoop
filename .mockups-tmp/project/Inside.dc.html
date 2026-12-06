@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What's inside</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&amp;family=Instrument+Sans:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#B5361A}a:hover{color:#8F2A14}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #ECE5D9; font-family: 'Instrument Sans', system-ui, sans-serif; color: #1E1A16">
+<svg aria-hidden="true" width="390" height="844" viewBox="0 0 390 844" style="position: absolute; inset: 0">
+<rect width="390" height="844" fill="#ECE5D9"></rect>
+<path d="M0 0H70C58 200 84 420 52 844H0Z" fill="#BFD6E2"></path>
+<path d="M390 0H340C352 260 326 520 350 844H390Z" fill="#BFD6E2"></path>
+<g stroke="#FFFFFF" stroke-linecap="round" fill="none"><path d="M60 90L340 140" stroke-width="9"></path><path d="M150 0L130 300" stroke-width="7"></path><path d="M250 0L260 300" stroke-width="6"></path></g>
+</svg>
+<div style="position: absolute; inset: 0; background: rgba(20,17,14,.4)"></div>
+
+<div style="position: absolute; left: 12px; right: 12px; bottom: 22px; display: flex; flex-direction: column; gap: 14px; padding: 22px 20px 18px; border-radius: 28px; background: #FFFFFF; box-shadow: 0 14px 40px rgba(0,0,0,.28)">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font: 700 26px/1.08 'Bricolage Grotesque', system-ui, sans-serif">What's inside</h1>
+<p style="margin: 0; font-size: 14.5px; line-height: 1.4; color: #6E655B">Four things Scoop does. Tap one to see more. It's all in Me → Explore Scoop later.</p>
+</div>
+<div role="tablist" aria-label="Areas of Scoop" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ tiles }}" as="t" hint-placeholder-count="4">
+<button role="tab" aria-selected="{{ t.selected }}" onClick="{{ t.pick }}" style="{{ t.style }}">
+<span style="{{ t.dotStyle }}"></span>
+<span style="display: flex; flex-direction: column; align-items: flex-start; gap: 1px"><b style="font-size: 14.5px">{{ t.label }}</b><span style="font-size: 12px; color: #6E655B">{{ t.count }}</span></span>
+</button>
+</sc-for>
+</div>
+<div aria-hidden="true" style="height: 124px; border-radius: 16px; overflow: hidden; background: #ECE5D9">
+<sc-if value="{{ isWalk }}" hint-placeholder-val="{{ true }}">
+<svg width="100%" height="124" viewBox="0 0 326 124" preserveAspectRatio="xMidYMid slice">
+<defs><polygon id="iw" points="0,-11 9.5,-5.5 9.5,5.5 0,11 -9.5,5.5 -9.5,-5.5"></polygon></defs>
+<path d="M0 0H40C32 50 46 90 30 124H0Z" fill="#BFD6E2"></path>
+<g stroke="#FFFFFF" stroke-linecap="round" fill="none"><path d="M40 30L326 44" stroke-width="7"></path><path d="M40 96L326 86" stroke-width="7"></path><path d="M120 0L112 124" stroke-width="6"></path><path d="M236 0L246 124" stroke-width="5"></path></g>
+<path d="M116 37L240 43L244 90L114 94Z" fill="none" stroke="#1E1A16" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="1 8"></path>
+<g fill="#E0301E" fill-opacity=".75" stroke="#9A1D0E" stroke-width="1.2"><use href="#iw" x="116" y="40"></use><use href="#iw" x="135" y="40"></use><use href="#iw" x="154" y="40"></use><use href="#iw" x="173" y="40"></use><use href="#iw" x="116" y="59"></use></g>
+<circle cx="192" cy="41" r="7" fill="#2B62E8" stroke="#FFFFFF" stroke-width="3"></circle>
+<rect x="196" y="98" width="118" height="20" rx="10" fill="#FFFFFF"></rect>
+<text x="255" y="112" text-anchor="middle" font-family="Instrument Sans, system-ui, sans-serif" font-size="11" font-weight="700" fill="#1E1A16">Loop · 16 min · 1.3 km</text>
+</svg>
+</sc-if>
+<sc-if value="{{ isMap }}" hint-placeholder-val="{{ false }}">
+<svg width="100%" height="124" viewBox="0 0 326 124">
+<defs><polygon id="im" points="0,-13 11.26,-6.5 11.26,6.5 0,13 -11.26,6.5 -11.26,-6.5"></polygon></defs>
+<g stroke-width="1.2">
+<use href="#im" x="40" y="42" fill="#E0301E" stroke="#9A1D0E"></use><use href="#im" x="63" y="42" fill="#EE6B2F" stroke="#B0441A"></use><use href="#im" x="86" y="42" fill="#F49E5E" stroke="#B26D33"></use><use href="#im" x="109" y="42" fill="#EBC8A2" stroke="#A68A6B"></use>
+<use href="#im" x="51" y="62" fill="#E0301E" stroke="#9A1D0E"></use><use href="#im" x="74" y="62" fill="#EE6B2F" stroke="#B0441A"></use><use href="#im" x="97" y="62" fill="#EBC8A2" stroke="#A68A6B"></use><use href="#im" x="120" y="62" fill="#C9BCAE" stroke="#857868"></use>
+<use href="#im" x="40" y="82" fill="#EE6B2F" stroke="#B0441A"></use><use href="#im" x="63" y="82" fill="#F49E5E" stroke="#B26D33"></use><use href="#im" x="86" y="82" fill="#C9BCAE" stroke="#857868"></use>
+</g>
+<polygon points="182,30 204,42 204,68 182,80 160,68 160,42" fill="#2B62E8"></polygon>
+<path d="M182 43l3.5 7 7.5 1-5.5 5 1.5 7.5-7-3.5-7 3.5 1.5-7.5-5.5-5 7.5-1z" fill="#FFFFFF"></path>
+<text x="182" y="100" text-anchor="middle" font-family="Instrument Sans, system-ui, sans-serif" font-size="11" font-weight="700" fill="#1E1A16">First steps</text>
+<g fill="#2B62E8"><rect x="236" y="74" width="12" height="20" rx="3" fill-opacity=".45"></rect><rect x="253" y="62" width="12" height="32" rx="3" fill-opacity=".45"></rect><rect x="270" y="50" width="12" height="44" rx="3" fill-opacity=".45"></rect><rect x="287" y="34" width="12" height="60" rx="3"></rect></g>
+<text x="267" y="112" text-anchor="middle" font-family="Instrument Sans, system-ui, sans-serif" font-size="11" font-weight="700" fill="#1E1A16">New hexes a week</text>
+</svg>
+</sc-if>
+<sc-if value="{{ isHood }}" hint-placeholder-val="{{ false }}">
+<svg width="100%" height="124" viewBox="0 0 326 124">
+<defs><polygon id="ih" points="0,-11 9.5,-5.5 9.5,5.5 0,11 -9.5,5.5 -9.5,-5.5"></polygon></defs>
+<g stroke="#FFFFFF" stroke-linecap="round" fill="none"><path d="M0 34L326 46" stroke-width="7"></path><path d="M150 0L140 124" stroke-width="6"></path></g>
+<g fill="#6D28D9"><use href="#ih" x="30" y="40" fill-opacity=".6"></use><use href="#ih" x="49" y="40" fill-opacity=".5"></use><use href="#ih" x="68" y="40" fill-opacity=".6"></use><use href="#ih" x="87" y="40" fill-opacity=".4"></use><use href="#ih" x="106" y="40" fill-opacity=".5"></use><use href="#ih" x="125" y="40" fill-opacity=".6"></use><use href="#ih" x="144" y="59" fill-opacity=".5"></use><use href="#ih" x="144" y="78" fill-opacity=".4"></use><use href="#ih" x="135" y="97" fill-opacity=".3"></use><use href="#ih" x="40" y="59" fill-opacity=".3"></use></g>
+<circle cx="88" cy="84" r="15" fill="#1E1A16"></circle>
+<text x="88" y="90" text-anchor="middle" font-family="Bricolage Grotesque, system-ui, sans-serif" font-size="17" font-weight="700" fill="#FFFFFF">?</text>
+<rect x="186" y="44" width="126" height="36" rx="18" fill="#FFFFFF"></rect>
+<text x="249" y="67" text-anchor="middle" font-family="Instrument Sans, system-ui, sans-serif" font-size="12" font-weight="600" fill="#6E655B">Zamalek <tspan font-weight="700" fill="#B5361A">34</tspan> – <tspan font-weight="700" fill="#1E1A16">31</tspan> Dokki</text>
+</svg>
+</sc-if>
+<sc-if value="{{ isPeople }}" hint-placeholder-val="{{ false }}">
+<svg width="100%" height="124" viewBox="0 0 326 124">
+<rect width="326" height="124" fill="#E4F2EB"></rect>
+<g stroke="#12805C" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"><path d="M70 40L163 70"></path><path d="M70 100L163 70"></path><path d="M256 40L163 70"></path><path d="M256 100L163 70"></path></g>
+<g font-family="Bricolage Grotesque, system-ui, sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">
+<circle cx="70" cy="40" r="17" fill="#12805C"></circle><text x="70" y="45">M</text>
+<circle cx="70" cy="100" r="17" fill="#12805C"></circle><text x="70" y="105">S</text>
+<circle cx="256" cy="40" r="17" fill="#12805C"></circle><text x="256" y="45">N</text>
+<circle cx="256" cy="100" r="17" fill="#2B62E8"></circle><text x="256" y="105">You</text>
+</g>
+<path d="M163 88s-14-12.4-14-23a14 14 0 0128 0c0 10.6-14 23-14 23z" fill="#FFFFFF" stroke="#12805C" stroke-width="2.5"></path>
+<circle cx="163" cy="65" r="5" fill="#12805C"></circle>
+</svg>
+</sc-if>
+</div>
+<div role="tabpanel" style="display: flex; flex-direction: column; border-radius: 16px; background: #F3EDE3; padding: 4px 14px">
+<sc-for list="{{ features }}" as="f" hint-placeholder-count="4">
+<div style="{{ f.rowStyle }}">
+<b style="font-size: 14px">{{ f.t }}</b>
+<span style="font-size: 13px; line-height: 1.35; color: #6E655B">{{ f.b }}</span>
+</div>
+</sc-for>
+</div>
+<div aria-hidden="true" style="display: flex; justify-content: center; gap: 6px">
+<span style="width: 8px; height: 8px; border-radius: 4px; background: #E6DDD0"></span>
+<span style="width: 22px; height: 8px; border-radius: 4px; background: #D23F1C"></span>
+<span style="width: 8px; height: 8px; border-radius: 4px; background: #E6DDD0"></span>
+<span style="width: 8px; height: 8px; border-radius: 4px; background: #E6DDD0"></span>
+<span style="width: 8px; height: 8px; border-radius: 4px; background: #E6DDD0"></span>
+</div>
+<a href="Heat.dc.html" style="height: 56px; border-radius: 28px; background: #D23F1C; color: #FFFFFF; font: 700 17px 'Bricolage Grotesque', system-ui, sans-serif; display: grid; place-items: center; text-decoration: none">Next</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tab: 'walk' }; }
+  renderVals() {
+    const P = [
+      { id: 'walk', label: 'Walk', color: '#D23F1C', items: [
+        ['Hexes fill in as you go', 'Tap Start walk. Every street-sized hex you pass lights up.'],
+        ['Loops planned for you', '15, 20 or 30 minutes, through streets you haven’t walked.'],
+        ['Forgot to start?', 'Scoop notices you walking and offers to start. The last minute counts.'],
+        ['Bring recent walks', 'Import last week’s walks from Strava, Komoot or Garmin.'],
+      ] },
+      { id: 'map', label: 'Your map', color: '#2B62E8', items: [
+        ['Heat', 'Hexes cool over months. Walk them again to warm them up.'],
+        ['Points and badges', 'Each walk earns the points its hexes had cooled off.'],
+        ['Trends and places', 'New hexes and km by week, and every district you’ve explored.'],
+        ['Share your map', 'A picture of your map, with privacy zones left out.'],
+      ] },
+      { id: 'hood', label: 'Neighbourhood', color: '#6D28D9', items: [
+        ['Landmarks', 'Notes neighbours leave on a hex. Walk past one to find it.'],
+        ['Where people walk', 'See which streets your neighbours keep warm.'],
+        ['Weekly matchup', 'Your district against a nearby rival, every week.'],
+        ['Six firsts', 'Small things to do in your first weeks. Finish them and you’re a local.'],
+      ] },
+      { id: 'people', label: 'People', color: '#12805C', items: [
+        ['Friends', 'Compare maps and give kudos. Friendships renew every 30 days.'],
+        ['Circles', '2 to 8 people who walk together each week.'],
+        ['Check-ins', 'At cafés and places you walk to. Check in with a friend for a meetup.'],
+        ['Ranks', 'Circles against circles in your district and city.'],
+      ] },
+    ];
+    const cur = P.find((p) => p.id === this.state.tab);
+    const tab = this.state.tab;
+    return {
+      isWalk: tab === 'walk', isMap: tab === 'map', isHood: tab === 'hood', isPeople: tab === 'people',
+      tiles: P.map((p) => {
+        const on = p.id === this.state.tab;
+        return {
+          label: p.label,
+          count: p.items.length + ' things',
+          selected: on ? 'true' : 'false',
+          pick: () => this.setState({ tab: p.id }),
+          style: 'min-height: 56px; padding: 8px 12px; border-radius: 16px; display: flex; align-items: center; gap: 10px; text-align: left; color: #1E1A16; ' + (on ? 'border: 2px solid #2B62E8; background: #E8EFFD' : 'border: 1.5px solid #E6DDD0; background: #FFFFFF'),
+          dotStyle: 'flex: none; width: 18px; height: 21px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: ' + p.color,
+        };
+      }),
+      features: cur.items.map(([t, b], i) => ({
+        t, b,
+        rowStyle: 'display: flex; flex-direction: column; gap: 2px; padding: 9px 0; ' + (i ? 'border-top: 1px solid #E6DDD0' : ''),
+      })),
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Explore Scoop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&amp;family=Instrument+Sans:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#B5361A}a:hover{color:#8F2A14}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #ECE5D9; font-family: 'Instrument Sans', system-ui, sans-serif; color: #1E1A16">
+<div style="position: absolute; inset: 0; background: rgba(20,17,14,.32)"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; top: 48px; padding: 10px 20px 30px; background: #FFFFFF; border-radius: 26px 26px 0 0; box-shadow: 0 -10px 40px rgba(0,0,0,.2); display: flex; flex-direction: column; gap: 16px; box-sizing: border-box">
+<span aria-hidden="true" style="align-self: center; width: 40px; height: 4px; border-radius: 2px; background: #E6DDD0"></span>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+<h1 style="margin: 0; font: 700 24px/1.1 'Bricolage Grotesque', system-ui, sans-serif">Explore Scoop</h1>
+<button aria-label="Close" style="width: 36px; height: 36px; border: 0; border-radius: 50%; background: #F3EDE3; display: grid; place-items: center"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1E1A16" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; font-size: 13.5px"><b>{{ doneText }}</b><span style="color: #6E655B">Tick them off by using them</span></div>
+<div aria-hidden="true" style="display: flex; justify-content: space-between"><sc-for list="{{ hexes }}" as="x" hint-placeholder-count="17"><span style="{{ x.style }}"></span></sc-for></div>
+</div>
+<div style="display: flex; flex-direction: column">
+<sc-for list="{{ groups }}" as="g" hint-placeholder-count="5">
+<div style="border-top: 1px solid #E6DDD0">
+<button aria-expanded="{{ g.open }}" onClick="{{ g.toggle }}" style="width: 100%; height: 52px; padding: 0; border: 0; background: transparent; display: flex; align-items: center; gap: 10px; color: #1E1A16; text-align: left">
+<span style="{{ g.hexStyle }}"></span>
+<b style="flex: 1; font-size: 15px">{{ g.label }}</b>
+<span style="font-size: 13px; color: #6E655B">{{ g.count }}</span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6E655B" stroke-width="2.2" stroke-linecap="round" style="{{ g.chevStyle }}"><path d="M6 9l6 6 6-6"></path></svg>
+</button>
+<sc-if value="{{ g.isOpen }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; padding-bottom: 6px">
+<sc-for list="{{ g.items }}" as="it" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 12px; min-height: 52px">
+<span style="{{ it.markStyle }}"><sc-if value="{{ it.done }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg></sc-if></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0"><span style="{{ it.titleStyle }}">{{ it.t }}</span><span style="font-size: 12.5px; color: #6E655B">{{ it.b }}</span></span>
+<sc-if value="{{ it.todo }}" hint-placeholder-val="{{ true }}"><button style="flex: none; height: 36px; padding: 0 12px; border-radius: 18px; border: 1.5px solid #E6DDD0; background: transparent; color: #1E1A16; font-size: 12.5px; font-weight: 700">Show me</button></sc-if>
+</div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { open: 'hood' }; }
+  renderVals() {
+    const G = [
+      { id: 'walk', label: 'Walk', color: '#D23F1C', items: [
+        ['Start a walk', 'Hexes fill in as you go', 1], ['Walk a suggested loop', '15, 20 or 30 minutes', 1],
+        ['Turn on walk reminders', 'Scoop offers a walk when you’re out', 0], ['Import a recent walk', 'From Strava, Komoot or Garmin', 0]] },
+      { id: 'map', label: 'Your map', color: '#2B62E8', items: [
+        ['Earn a badge', 'First steps and more', 1], ['Warm a hex back up', 'Walk somewhere you’ve been', 0],
+        ['See your trends', 'New hexes and km by week', 0], ['Share your map', 'A picture, privacy zones left out', 0]] },
+      { id: 'hood', label: 'Neighbourhood', color: '#6D28D9', items: [
+        ['Find a landmark', 'Walk past a ? on the map', 1], ['Leave a landmark', 'A note for the next explorer', 0],
+        ['Check in at a café', 'Places you walk to', 0], ['See where people walk', 'Map layers → Community', 0],
+        ['Help win the weekly matchup', 'Your district against its rival', 1]] },
+      { id: 'people', label: 'People', color: '#12805C', items: [
+        ['Add a friend', 'Share your invite', 0], ['Compare maps', 'Yours and a friend’s, side by side', 0],
+        ['Start or join a circle', '2 to 8 people, weekly walks', 0]] },
+      { id: 'privacy', label: 'Privacy', color: '#5C6470', items: [
+        ['Add a privacy zone', 'Hide home or work completely', 0]] },
+    ];
+    const all = G.flatMap((g) => g.items);
+    const done = all.filter((i) => i[2]).length;
+    return {
+      doneText: done + ' of ' + all.length + ' tried',
+      hexes: G.flatMap((g) => g.items.map((it) => ({ style: 'width: 17px; height: 20px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: ' + (it[2] ? g.color : '#E6DDD0') }))),
+      barStyle: 'height: 100%; border-radius: 4px; background: #2B62E8; width: ' + Math.round(done / all.length * 100) + '%',
+      groups: G.map((g) => {
+        const isOpen = g.id === this.state.open;
+        return {
+          label: g.label,
+          count: g.items.filter((i) => i[2]).length + ' of ' + g.items.length,
+          open: isOpen ? 'true' : 'false',
+          isOpen,
+          toggle: () => this.setState({ open: isOpen ? null : g.id }),
+          hexStyle: 'flex: none; width: 16px; height: 18px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: ' + g.color,
+          chevStyle: 'flex: none; transform: rotate(' + (isOpen ? 180 : 0) + 'deg)',
+          items: g.items.map(([t, b, d]) => ({
+            t, b, done: !!d, todo: !d,
+            markStyle: 'flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; box-sizing: border-box; ' + (d ? 'background: #12805C' : 'border: 2px solid #E6DDD0'),
+            titleStyle: 'font-size: 14px; font-weight: 600; ' + (d ? 'color: #6E655B' : 'color: #1E1A16'),
+          })),
+        };
+      }),
+    };
+  }
+}
+</script>
+</body>
+</html>
