@@ -1612,8 +1612,8 @@ on the privacy page under _Usage statistics_.
 | `location` | `granted` (true once per install; false once per session) | `events.js` |
 | `card_shown` / `card_closed` | `card`: `first_loop`, `loop`, `back`, `fading`, `done`, `circle` | `home.js`, once per card per session, not under the tour |
 | `loop_length` / `loop_another` | `min` / `card` | `home.js` |
-| `walk_start` | `from` (`button`, `own_way`, `nudge`, `reminder`, `circle`, `checkin`), `card`, `guided`, `loop_min`, `nth` | `home.js` (`startWalk({ from })`) |
-| `walk_end` | `saved`, `restored`, `guided`, `nth`, `minutes`, `km`, `new_hexes`, `warmed_hexes` | `home.js` |
+| `walk_start` | `from` (`button`, `own_way`, `nudge`, `reminder`, `circle`, `checkin`), `card`, `guided`, `loop_min`, `nth` (which walk: 1 for the first) | `home.js` (`startWalk({ from })`) |
+| `walk_end` | `saved`, `restored`, `guided`, `nth` (the same as its `walk_start`, saved or not), `minutes`, `km`, `new_hexes`, `warmed_hexes` | `home.js` |
 | `reminder_set` | `how` (`notification`, `calendar`), `from` (`tour`, `card`, `summary`), `ok`, `why`, `hours_ahead` | `home.js` |
 | `reminder_open` | `action` (`start`, `not_today`, `tap`) | `home.js` |
 | `tour_step` / `tour_skip` / `tour_done` | `step` / – / `at` | `onboard.js` |
