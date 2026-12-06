@@ -686,7 +686,10 @@
   // Android app, handed over by app.js ('scoop:link').
   function takeInvite(params) {
     const code = core.parseInvite(params.get('invite'));
-    if (code) saveJSON(INVITE_KEY, code);
+    if (code) {
+      saveJSON(INVITE_KEY, code);
+      if (window.scoopLog) window.scoopLog('invite_open', { kind: 'friend', signed_in: !!profile });
+    }
     return code;
   }
   if (takeInvite(new URLSearchParams(location.search))) history.replaceState(null, '', location.pathname);
@@ -809,10 +812,12 @@
         try {
           if (signup) {
             const data = check(await sb.auth.signUp(creds));
+            if (window.scoopLog) window.scoopLog('sign_up', { confirm_email: !data.session });
             // Only when the project asks people to confirm their email first.
             if (!data.session) toast('Check your email to confirm your account, then sign in', 6000);
           } else {
             check(await sb.auth.signInWithPassword(creds));
+            if (window.scoopLog) window.scoopLog('sign_in', { method: 'password' });
           }
         } catch (err) {
           throw authError(err);
@@ -2231,7 +2236,7 @@
         ? blocked('?', 'Not counted yet', "Check-ins go on hexes you've walked, and this one counts once you're well inside it. Keep going and try again in a moment.",
           'OK', S.closeSheet)
         : blocked('?', 'Walk this hex first', "Check-ins go on hexes you've walked. This one is still unexplored — walk through it and try again.",
-          'Start walk', () => S.startWalk());
+          'Start walk', () => S.startWalk({ from: 'checkin' }));
     }
     if (isHidden(cell)) {
       return blocked('◌', "You're in a privacy zone", 'Nothing inside your privacy zones is shared, so check-ins are off here.', 'Manage zones', () => {

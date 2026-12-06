@@ -1531,8 +1531,8 @@ Signed in and in a known district, the stats card at the top becomes two pills: 
 - A first open in an area someone has walked before now takes about as long as a reopen: the streets come from
   Scoop's server (about 1 s for a 20-minute area, ~210 KB compressed).
 
-Not done: no analytics yet, so whether the cards lead to more walks isn't measured (log "opened while idle" and
-"started a walk, from which card"). "Same time again?" works only in the Android app.
+Whether the cards lead to more walks is measured by app events since §26 (`card_shown`, `walk_start` with its
+card). "Same time again?" works only in the Android app.
 
 ---
 
@@ -1580,3 +1580,53 @@ off, last shown, snoozed), `scoop.walkRemind.v1` (the planned reminder), `scoop.
 **Tested**: `node --test tests/social-core.test.mjs` (first-walk times, calendar file, tips), and headless Chrome at
 390×844 in light and dark: the tour, a simulated first walk (warm-up, summary), Explore, Settings, day two and a
 tip.
+
+---
+
+## 26. App events (2026-12-06)
+
+The app records what people do in it, so three questions can be answered: do the home cards lead to walks, how
+many installs get to a second walk, and do tips and Explore help. Always on, with or without an account; described
+on the privacy page under _Usage statistics_.
+
+**How it works**
+
+- `events.js` (after `social-core.js`): `scoopLog(name, props)` queues an event on the phone (`scoop.events.v1`, at
+  most 200), `scoopLog.once()` logs a first only once per install (`scoop.eventsOnce.v1`). Batches of up to 50 go
+  to `log_events()` every 30 s, at 20 waiting, when the app goes to the background and when it comes back online.
+- Each event has its name, the phone's time and the **session**; the batch adds the install id (`scoop.device.v1`,
+  shared with error reports), app version, platform and your account when signed in. A session starts when the app
+  opens and again after 30 minutes or more in the background (`scoop:session`).
+- Props are short scalars only: `ScoopCore.cleanEventProps` (and `clean_event_props()` on the server) keeps up to
+  12 keys of `[a-z_]`, drops numbers with 4+ decimals (coordinates), cuts strings to 80 characters and strips
+  anything that looks like a coordinate. Callers pass counts, choices and durations, never places.
+- Server (`20261206000000_app_events.sql`): the app can only add; 50 a call, 500 a day per device or account,
+  50,000 a day in all; kept 180 days. The migration's header has the queries for reading them.
+
+**Events**
+
+| Event | Props | Logged by |
+|---|---|---|
+| `install` | `upgrade` (an update from before install ids) | `events.js`, first run |
+| `app_open` | `cold`, `walking` | `events.js`, each session |
+| `location` | `granted` (true once per install; false once per session) | `events.js` |
+| `card_shown` / `card_closed` | `card`: `first_loop`, `loop`, `back`, `fading`, `done`, `circle` | `home.js`, once per card per session, not under the tour |
+| `loop_length` / `loop_another` | `min` / `card` | `home.js` |
+| `walk_start` | `from` (`button`, `own_way`, `nudge`, `reminder`, `circle`, `checkin`), `card`, `guided`, `loop_min`, `nth` | `home.js` (`startWalk({ from })`) |
+| `walk_end` | `saved`, `restored`, `guided`, `nth`, `minutes`, `km`, `new_hexes`, `warmed_hexes` | `home.js` |
+| `reminder_set` | `how` (`notification`, `calendar`), `from` (`tour`, `card`, `summary`), `ok`, `why`, `hours_ahead` | `home.js` |
+| `reminder_open` | `action` (`start`, `not_today`, `tap`) | `home.js` |
+| `tour_step` / `tour_skip` / `tour_done` | `step` / – / `at` | `onboard.js` |
+| `location_ask` | `answer` (`allow`, `not_now`) | `onboard.js`, privacy card |
+| `first_walk_plan` | `when` (`now`, `today`, `evening`, `tomorrow`, `weekend`), `how`, `ok` | `onboard.js` |
+| `tip_shown` / `tip_answer` | `tip`, `auto` / `tip`, `answer` (`try`, `later`) | `explore.js` |
+| `tried` | `what`, `nth` (first time only) | `explore.js` |
+| `explore_open` / `tips_toggle` | `group` / `on` | `explore.js` |
+| `sign_up` / `sign_in` | `confirm_email` / `method` | `social.js` |
+| `invite_open` | `kind` (`friend`, `circle`), `signed_in` | `social.js`, `circles.js` |
+
+Check-ins, landmarks, kudos, circles and signed-in walks are already in their own tables and aren't logged again.
+
+**Tested**: `node --test` (props cleaning, the queue), `scripts/test-db.sh` with `app_events_test.sql` (can't be
+read, props cleaned, bad events dropped, clock, limits, 180 days), and headless Chrome on a fresh install: tour,
+location, first loop card, a walk, and the batches sent (the queue empties once they're stored).

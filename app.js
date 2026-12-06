@@ -632,7 +632,7 @@
   $('btnNudgeStart').addEventListener('click', () => {
     const backfill = nudgeFixes.slice();
     hideNudge();
-    if (!walk) startWalk({ backfill });
+    if (!walk) startWalk({ backfill, from: 'nudge' });
   });
   $('btnNudgeClose').addEventListener('click', () => {
     snoozeNudge();
@@ -948,7 +948,7 @@
     }
     if (missing) scheduleSave();
     if (away >= 0 && away < RESUME_MS) {
-      beginWalk();
+      beginWalk('resume');
       const mins = Math.max(1, Math.round(away / 60000));
       toast(`Walk resumed · Scoop was closed for ${mins} min`, 4000);
       persistWalk();
@@ -1014,13 +1014,17 @@
     return local;
   }
 
-  function startWalk({ backfill = [] } = {}) {
+  /**
+   * from: what started it, for app events: 'button' (the big button), 'card'
+   * and 'own_way' (home.js), 'nudge', 'reminder', 'circle', 'checkin'.
+   */
+  function startWalk({ backfill = [], from = 'button' } = {}) {
     if (!isNative && !ensureWatching()) return;
     closeSheet();
     hideNudge();
     nudgeFixes = [];
     walk = newWalk(backfill.length ? backfill[0].time : Date.now());
-    beginWalk();
+    beginWalk(from);
     if (backfill.length) {
       // Started from the banner: the stretch you'd already walked counts.
       for (const f of backfill) recordFix(f.latlng, f.accuracy, f.time, f.speed);
@@ -1031,8 +1035,8 @@
     persistWalk();
   }
 
-  /** Recording, the walking look and the GPS watcher, for a new walk or a resumed one. */
-  function beginWalk() {
+  /** Recording, the walking look and the GPS watcher, for a new walk or a resumed one ('resume'). */
+  function beginWalk(from) {
     follow = true;
     pendingCenter = !lastPos;
     document.body.classList.add('walking');
@@ -1046,7 +1050,7 @@
       ensureWatching();
     }
     if (lastPos) map.setView(lastPos.latlng, Math.max(map.getZoom(), 16));
-    emit('walk-start', { start: walk.start });
+    emit('walk-start', { start: walk.start, from });
     tellReminder(true);
     clearInterval(ticker);
     ticker = setInterval(updateCard, 1000);
@@ -1074,7 +1078,7 @@
     forgetSavedWalk();
     clearInterval(ticker);
     tellReminder(false);
-    emit('walk-stop', { walk: summary, saved, cells: walkCells });
+    emit('walk-stop', { walk: summary, saved, cells: walkCells, restored: restoring });
     nudgeFixes = [];
     snoozeNudge(); // you're likely still on your feet; don't ask straight away
     saveNow();
@@ -1251,7 +1255,7 @@
 
   function startWalkFromReminder() {
     if (walk) return;
-    startWalk();
+    startWalk({ from: 'reminder' });
   }
 
   function locate() {

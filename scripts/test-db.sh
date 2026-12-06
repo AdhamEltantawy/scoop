@@ -23,3 +23,4 @@ psql -q -o /dev/null -v ON_ERROR_STOP=1 "$url" -f "$root/supabase/tests/rank_tes
 psql -q -o /dev/null -v ON_ERROR_STOP=1 "$url" -f "$root/supabase/tests/app_gate_test.sql"
 psql -q -o /dev/null -v ON_ERROR_STOP=1 "$url" -f "$root/supabase/tests/admin_landmarks_test.sql"
 psql -q -o /dev/null -v ON_ERROR_STOP=1 "$url" -f "$root/supabase/tests/client_errors_test.sql"
+psql -q -o /dev/null -v ON_ERROR_STOP=1 "$url" -f "$root/supabase/tests/app_events_test.sql"

@@ -785,7 +785,7 @@
     wantTogether = c.id;
     S.closeSheet();
     if (S.walking()) joinLive(c);
-    else S.startWalk();
+    else S.startWalk({ from: 'circle' });
   }
 
   /** The circle walk you could be on now: checked in, and within its time. */
@@ -1040,7 +1040,7 @@
     if (t.kind === 'solo') {
       saveJSON(SOLO_KEY, null);
       updateBanner();
-      S.startWalk();
+      S.startWalk({ from: 'reminder' });
       return;
     }
     if (core.checkInOpen(t.c.next.starts)) showMeetup(t.c.id);
@@ -1119,7 +1119,7 @@
       if (x.kind === 'solo') {
         saveJSON(SOLO_KEY, null);
         updateBanner();
-        if (!S.walking()) S.startWalk();
+        if (!S.walking()) S.startWalk({ from: 'reminder' });
         return;
       }
       if (x.kind !== 'circle') return;
@@ -1166,7 +1166,10 @@
   const fromUrl = new URLSearchParams(location.search).get('circle');
   if (fromUrl) {
     const code = core.parseCircleInvite(fromUrl);
-    if (code) saveJSON(INVITE_KEY, code);
+    if (code) {
+      saveJSON(INVITE_KEY, code);
+      if (window.scoopLog) window.scoopLog('invite_open', { kind: 'circle' });
+    }
     const q = new URLSearchParams(location.search);
     q.delete('circle');
     history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : ''));
@@ -1176,6 +1179,7 @@
     const code = core.parseCircleInvite(e.detail.params.get('circle'));
     if (!code) return;
     saveJSON(INVITE_KEY, code);
+    if (window.scoopLog) window.scoopLog('invite_open', { kind: 'circle' });
     acceptInvite();
   });
 

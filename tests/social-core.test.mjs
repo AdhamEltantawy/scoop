@@ -662,3 +662,28 @@ test('tips: one a day, Later waits longer each time', () => {
   assert.equal(core.pickTip(['left'], s, now + 17 * DAY), null, 'a week at most');
   assert.equal(core.pickTip(['left'], s, now + 18 * DAY), 'left');
 });
+
+test('event props: short scalars only, never a coordinate', () => {
+  assert.deepEqual(core.cleanEventProps({
+    card: 'loop', guided: true, km: 1.25, minutes: 18,
+    lat: 30.0444123, note: 'near 30.0444123, 31.2357456', long: 'x'.repeat(200),
+    nested: { a: 1 }, list: [1], BadKey: true, nothing: null, gone: undefined, huge: 1e12, inf: Infinity,
+  }), { card: 'loop', guided: true, km: 1.25, minutes: 18, note: 'near …, …', long: 'x'.repeat(80) });
+  assert.deepEqual(core.cleanEventProps(null), {});
+  assert.deepEqual(core.cleanEventProps([1, 2]), {});
+  const many = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`k${String.fromCharCode(97 + i)}`, i]));
+  assert.equal(Object.keys(core.cleanEventProps(many)).length, 12);
+});
+
+test('event queue: names checked, props cleaned, oldest dropped past the cap', () => {
+  let q = [];
+  q = core.queueEvent(q, 'walk_start', { from: 'card', lat: 30.04441 }, 1000, 'sess-aaaa');
+  assert.deepEqual(q, [{ name: 'walk_start', at: 1000, props: { from: 'card' }, session: 'sess-aaaa' }]);
+  assert.equal(core.queueEvent(q, 'Bad Name', {}, 2000), q, 'a bad name leaves the queue as it was');
+  assert.equal(core.queueEvent(q, 'x', {}, 2000), q, 'too short');
+  assert.deepEqual(core.queueEvent(null, 'app_open', undefined, 5), [{ name: 'app_open', at: 5, props: {} }]);
+  for (let i = 0; i < core.EVENT_QUEUE_MAX + 10; i++) q = core.queueEvent(q, 'burst', { i }, i);
+  assert.equal(q.length, core.EVENT_QUEUE_MAX);
+  assert.equal(q[q.length - 1].props.i, core.EVENT_QUEUE_MAX + 9);
+  assert.equal(q[0].props.i, 10);
+});

@@ -144,6 +144,14 @@
   const atHome = () => (document.body.dataset.phase === 'idle' || document.body.dataset.phase === 'empty') && !S.walking();
   const firstTime = () => !S.walks.length && !S.visited.size;
 
+  // ---------- app events (events.js) ----------
+
+  const log = (name, props) => { if (window.scoopLog) window.scoopLog(name, props); };
+  /** A card's name in events: the kind, or 'first_loop' for the loop before any walk. */
+  const cardName = (kind) => (kind === 'loop' && firstTime() ? 'first_loop' : kind);
+  /** Cards shown this session, so each is logged once. */
+  const shownCards = new Set();
+
   function dismissed() {
     const all = load(KEY.dismissed, {});
     const now = Date.now();
@@ -153,6 +161,7 @@
     return new Set(Object.keys(all));
   }
   function dismiss(key, forMs) {
+    log('card_closed', { card: key.split(':')[0] });
     const all = load(KEY.dismissed, {});
     all[key] = Date.now() + forMs;
     save(KEY.dismissed, all);
@@ -568,15 +577,20 @@
     return `A ${minutesPref()}-minute loop that starts next to ${when} hexes is ready.`;
   }
 
-  /** One reminder at `at`, replacing any other. Resolves true once it's set. */
-  async function setReminder(at, label, { first = false } = {}) {
+  /**
+   * One reminder at `at`, replacing any other. Resolves true once it's set.
+   * from: where it was set, for app events: 'tour' (first walk), 'card' (Same time again?) or 'summary'.
+   */
+  async function setReminder(at, label, { first = false, from = first ? 'tour' : 'card' } = {}) {
     if (!LN) return false;
     let ok = false;
+    let why = null;
     try {
       let perm = await LN.checkPermissions();
       if (perm.display !== 'granted') perm = await LN.requestPermissions();
       if (perm.display !== 'granted') {
         S.toast('Allow notifications for Scoop in Android settings to get reminders', 4000);
+        log('reminder_set', { how: 'notification', from, ok: false, why: 'no_permission' });
         return false;
       }
       await LN.schedule({ notifications: [{
@@ -588,7 +602,9 @@
       ok = true;
     } catch (err) {
       S.toast("Couldn't set the reminder");
+      why = 'error';
     }
+    log('reminder_set', { how: 'notification', from, ok, why, hours_ahead: Math.round((at - Date.now()) / 3600000) });
     render();
     return ok;
   }
@@ -600,7 +616,8 @@
   const liveReminder = () => { const r = load(KEY.remind, null); return r && r.at > Date.now() ? r : null; };
 
   /** Web: the walk as a calendar event, made on the phone and opened by your calendar. Nothing is sent to Scoop. */
-  function addToCalendar(at, { first = false } = {}) {
+  function addToCalendar(at, { first = false, from = first ? 'tour' : 'summary' } = {}) {
+    log('reminder_set', { how: 'calendar', from, ok: true, hours_ahead: Math.round((at - Date.now()) / 3600000) });
     const minutes = first ? 15 : minutesPref();
     const ics = core.calendarEvent({
       start: at, minutes, title: 'Walk with Scoop', url: kit.PUBLIC_URL, uid: `walk-${at}@scoop`,
@@ -625,8 +642,9 @@
       const x = (e.notification && e.notification.extra) || {};
       if (x.kind !== 'walk-remind') return;
       save(KEY.remind, null);
+      log('reminder_open', { action: e.actionId === 'start' ? 'start' : e.actionId === 'later' ? 'not_today' : 'tap' });
       // "Start walk" starts one; a tap opens the map with the loop on the card; "Not today" leaves it.
-      if (e.actionId === 'start' && !S.walking()) S.startWalk();
+      if (e.actionId === 'start' && !S.walking()) S.startWalk({ from: 'reminder' });
       else render();
     }).catch(() => {});
   }
@@ -658,7 +676,7 @@
     return h('div', { class: 'hs-seg', role: 'group', 'aria-label': 'Time you have' },
       MINUTES.map((x) => h('button', {
         type: 'button', 'aria-pressed': String(x === m),
-        onclick: () => { save(KEY.minutes, x); seedBump = 0; fitted.delete('loop'); render(); },
+        onclick: () => { log('loop_length', { min: x }); save(KEY.minutes, x); seedBump = 0; fitted.delete('loop'); render(); },
       }, `${x} min`)));
   }
 
@@ -705,6 +723,7 @@
     return h('button', {
       type: 'button', class: 'hs-link',
       onclick: () => {
+        log('loop_another', { card: kind });
         if (p && p.idx < p.loops.length - 1) { p.idx++; render(); fitCard(kind, { cells: p.fading.length ? p.fading : [] }); return; }
         seedBump++; // plan a fresh set
         fitted.delete(kind);
@@ -717,7 +736,7 @@
   function ownWay() {
     return h('button', {
       type: 'button', class: 'hs-link',
-      onclick: () => { freeWalk = true; S.startWalk(); },
+      onclick: () => { freeWalk = true; S.startWalk({ from: 'own_way' }); },
     }, icon('free'), 'Walk my own way');
   }
 
@@ -791,8 +810,8 @@
       ] : failed ? planFailCard() : waiting(planningText(`Planning a ${m}-minute loop on the streets around you…`)),
       // The lengths stay while a new one is planned or if it fails, so a change of mind is one tap.
       S.segmented(h('div', { class: 'seg tall', 'aria-label': 'Loop length' }), MINUTES.map((x) => [x, `${x} min`]), m,
-        (x) => { save(KEY.minutes, x); seedBump = 0; fitted.delete('loop'); render(); }),
-      h('button', { type: 'button', class: 'btn outline', onclick: () => { freeWalk = true; S.startWalk(); } }, 'Walk my own way'));
+        (x) => { log('loop_length', { min: x }); save(KEY.minutes, x); seedBump = 0; fitted.delete('loop'); render(); }),
+      h('button', { type: 'button', class: 'btn outline', onclick: () => { freeWalk = true; S.startWalk({ from: 'own_way' }); } }, 'Walk my own way'));
   }
 
   function backCard() {
@@ -922,7 +941,7 @@
     const chosen = LN ? (live ? live.at : null) : calendarPicked;
     const isOn = (t) => chosen !== null && Math.abs(chosen - t.at) < 60000;
     const pickTime = async (t) => {
-      if (LN) { if (isOn(t)) await clearReminder(); else await setReminder(t.at, t.label); }
+      if (LN) { if (isOn(t)) await clearReminder(); else await setReminder(t.at, t.label, { from: 'summary' }); }
       else if (addToCalendar(t.at)) calendarPicked = t.at;
       renderSummaryPlan(box, w);
     };
@@ -1069,6 +1088,10 @@
       }, h('span', { class: 'hs-grip' })), card);
       sheet.classList.toggle('collapsed', collapsed);
       sheet.dataset.kind = kind;
+      // Once it can be seen: not under the first-open tour (rendered again when that ends).
+      const name = cardName(kind);
+      const tour = $('onboard');
+      if (!shownCards.has(name) && !(tour && !tour.hidden)) { shownCards.add(name); log('card_shown', { card: name }); }
     }
     setCaption(on ? caption(kind) : null);
     drawPlan(on ? kind : null, fading);
@@ -1161,21 +1184,37 @@
     const showing = document.body.classList.contains('smart-on');
     if (idle !== showing || (idle && $('homeSheet').hidden)) render();
   });
-  document.addEventListener('scoop:walk-start', () => {
+  document.addEventListener('scoop:walk-start', (e) => {
+    const from = (e.detail && e.detail.from) || 'button';
     const kind = $('homeSheet').dataset.kind;
-    const l = document.body.classList.contains('smart-on') && kind ? loopOf(kind) : null;
+    const carded = document.body.classList.contains('smart-on') && kind;
+    const l = carded ? loopOf(kind) : null;
     guide = l && !freeWalk && (kind === 'loop' || kind === 'back' || kind === 'fading') ? l.points : null;
     freeWalk = false;
+    // The card showing when it started, and whether it follows that card's loop.
+    if (from !== 'resume') {
+      log('walk_start', {
+        from, card: carded ? cardName(kind) : 'none', guided: !!guide,
+        loop_min: guide && l ? Math.round(l.minutes) : null, nth: S.walks.length + 1,
+      });
+    }
     showGuidePill();
     if (guide) S.emit('tried', { what: 'loop' });
     warmthBefore = warmth ? { id: warmth.district.id, name: warmth.district.name, pct: warmth.pct, rival: !!(warmth.matchup && warmth.matchup.rival) } : null;
     render();
   });
   document.addEventListener('scoop:walk-stop', (e) => {
+    const { walk, saved, cells, restored } = e.detail || {};
+    if (walk) {
+      log('walk_end', {
+        saved: !!saved, restored: !!restored, guided: !!guide, nth: S.walks.length,
+        minutes: Math.round((walk.end - walk.start) / 60000), km: Math.round(walk.km * 100) / 100,
+        new_hexes: walk.newCells || 0, warmed_hexes: Math.max(0, (cells || []).length - (walk.newCells || 0)),
+      });
+    }
     guide = null;
     showGuidePill();
     historyVersion++;
-    const { walk, saved, cells } = e.detail || {};
     // A walk in a district with a rival this week counts towards the matchup.
     if (saved && warmthBefore && warmthBefore.rival) S.emit('tried', { what: 'matchup' });
     if (saved && walk) {
@@ -1190,6 +1229,9 @@
     setTimeout(() => loadWarmth(true), 5000);
   });
   document.addEventListener('scoop:changed', () => { historyVersion++; });
+  // A new session (back after a while): the cards it shows count again.
+  document.addEventListener('scoop:session', () => { shownCards.clear(); if (atHome()) render(); });
+  document.addEventListener('scoop:onboarded', () => { if (atHome()) render(); });
   let lastFixLook = 0;
   document.addEventListener('scoop:fix', () => {
     if (Date.now() - lastFixLook < 60000) return;
