@@ -26,6 +26,10 @@ reset role;
 
 select test.ok((select user_id is null and platform = 'android' and app_version = '1.0.131'
   from public.client_errors where device = 'device-aaaa'), 'signed out: no account, with platform and version');
+set role anon;
+select public.report_error('error', 'from an iPhone', 'device-iiii', null, '1.0.3', 'ios');
+reset role;
+select test.ok((select platform = 'ios' from public.client_errors where device = 'device-iiii'), 'iPhone reports say so');
 select test.ok((select user_id = :'eve'::uuid from public.client_errors where device = 'device-bbbb'),
   'signed in: the report says whose');
 select test.ok((select message = 'Sync failed near …, …' from public.client_errors where device = 'device-bbbb'),
@@ -36,7 +40,7 @@ set role anon;
 select public.report_error('crash', 'unknown kind', 'device-cccc');
 select public.report_error('error', '   ', 'device-cccc');
 select public.report_error('error', 'no device', 'short');
-select public.report_error('error', 'odd platform', 'device-dddd', null, null, 'ios');
+select public.report_error('error', 'odd platform', 'device-dddd', null, null, 'windows');
 reset role;
 select test.ok(not exists (select 1 from public.client_errors where device in ('device-cccc', 'short')),
   'unknown kinds, empty messages and missing devices are dropped');

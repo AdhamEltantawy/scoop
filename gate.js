@@ -1,9 +1,11 @@
 /*
  * The remote switch (supabase/migrations/20261123000000_app_gate.sql).
  * Asks the server whether this copy may run: if the app is switched off, or
- * this Android build is too old, a full-screen notice covers the app (with a
- * link to the latest release for an old build). Checked at start and when the
- * app comes back to the foreground. The last answer is remembered, so the
+ * this Android or iPhone build is too old, a full-screen notice covers the app
+ * (with a link to the latest release for an old build: GitHub on Android,
+ * TestFlight or the App Store on an iPhone, set in
+ * supabase/migrations/20261211000000_ios_platform.sql). Checked at start and
+ * when the app comes back to the foreground. The last answer is remembered, so the
  * notice stays offline too; with no answer yet, the app runs.
  */
 (function () {
@@ -15,13 +17,13 @@
   const RECHECK_MS = 5 * 60000;
   const cap = window.Capacitor;
   const isNative = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
-  const platform = isNative ? 'android' : 'web';
+  const platform = !isNative ? 'web' : (cap.getPlatform && cap.getPlatform() === 'ios' ? 'ios' : 'android');
   const base = cfg.supabaseUrl.replace(/\/+$/, '');
 
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
   const save = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* private mode */ } };
 
-  // The Android build number (versionCode): 57 for Scoop 1.0.57.
+  // The build number: 57 for Scoop 1.0.57 (versionCode on Android, CFBundleVersion on iOS).
   let buildP = null;
   function build() {
     if (!isNative) return Promise.resolve(null);
@@ -87,7 +89,9 @@
         el('span', { class: 'gate-mark', 'aria-hidden': 'true' }, update ? '⬆' : '⏸'),
         el('h1', { class: 'gate-title', id: 'gateTitle' }, update ? 'Time to update Scoop' : 'Scoop is paused'),
         el('p', { class: 'gate-body', dir: 'auto' }, g.message || (update
-          ? 'This version no longer works. Get the latest one from GitHub and install it over this one. Your walks and hexes stay on your phone.'
+          ? (platform === 'ios'
+            ? 'This version no longer works. Update Scoop to keep going. Your walks and hexes stay on your phone.'
+            : 'This version no longer works. Get the latest one from GitHub and install it over this one. Your walks and hexes stay on your phone.')
           : 'Scoop is switched off for now. Check back soon.')),
         update && g.url ? el('a', Object.assign({ class: 'btn md', href: g.url },
           isNative ? {} : { target: '_blank', rel: 'noopener' }), 'Get the new version') : null,
