@@ -34,11 +34,28 @@ select test.ok(test.gate(57, 'android') = 'ok' and test.gate(80, 'android') = 'o
 select test.ok(test.gate(null, 'android') = 'ok', 'an Android app that can''t tell its build runs');
 select test.ok(test.gate(null, 'web') = 'ok', 'the web app is always the latest');
 
+-- ---------- iPhone builds ----------
+set role anon;
+select test.ok(test.gate(1, 'ios') = 'ok', 'iOS builds count from 1: Android''s min_build doesn''t apply');
+select test.ok((select url is null from public.app_gate(1, 'ios')), 'and no update link until there is one for iOS');
+reset role;
+update public.app_gate set min_build_ios = 5, update_url_ios = 'https://testflight.apple.com/join/abc';
+set role anon;
+select test.ok(test.gate(4, 'ios') = 'update' and test.gate(5, 'ios') = 'ok', 'min_build_ios');
+select test.ok(test.gate(56, 'android') = 'update' and test.gate(4, 'android') = 'update', 'Android keeps its own');
+select test.ok((select url = 'https://testflight.apple.com/join/abc' from public.app_gate(4, 'ios')), 'iPhones go to the iOS link');
+select test.ok((select url = 'https://github.com/AdhamEltantawy/scoop/releases/latest' from public.app_gate(56, 'android')),
+  'Android to its own');
+select test.ok(test.gate(4, 'windows') = 'ok', 'an unknown platform counts as web');
+reset role;
+select test.throws($$ update public.app_gate set update_url_ios = 'http://example.com' $$, 'update_url_ios is https');
+
 -- ---------- off ----------
 reset role;
 update public.app_gate set off = true, message = '  Back on Friday ', allowed = array[:'eve'::uuid];
 set role anon;
 select test.ok(test.gate(80, 'android') = 'off', 'switched off');
+select test.ok(test.gate(5, 'ios') = 'off', 'on iPhones too');
 select test.ok((select message = 'Back on Friday' from public.app_gate(80, 'android')), 'with your message');
 select test.ok(test.gate(null, 'web') = 'ok', 'the web app stays on unless off_web');
 set role authenticated;
@@ -57,7 +74,8 @@ select test.ok(test.gate(null, 'web') = 'off', 'off_web switches off the web app
 reset role;
 select test.throws($$ update public.app_gate set update_url = 'http://example.com' $$, 'update_url is https');
 select test.throws($$ insert into public.app_gate (id) values (false) $$, 'there''s one row of settings');
-update public.app_gate set off = false, off_web = false, message = null, allowed = '{}', min_build = 0;
+update public.app_gate set off = false, off_web = false, message = null, allowed = '{}', min_build = 0,
+  min_build_ios = 0, update_url_ios = null;
 set role anon;
 select test.ok(test.gate(1, 'android') = 'ok', 'back on');
 

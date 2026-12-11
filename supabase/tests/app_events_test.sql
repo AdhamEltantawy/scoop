@@ -32,6 +32,10 @@ reset role;
 
 select test.ok((select user_id is null and platform = 'android' and app_version = '1.0.150' and session = 'sess-aaaa'
   from public.app_events where device = 'device-aaaa' and name = 'install'), 'signed out: no account, with platform, version and session');
+set role anon;
+select public.log_events('[{"name": "install"}]', 'device-iiii', '1.0.3', 'ios');
+reset role;
+select test.ok((select platform = 'ios' from public.app_events where device = 'device-iiii'), 'iPhone events say so');
 select test.ok((select at between now() - interval '2 hours 1 minute' and now() - interval '119 minutes'
   from public.app_events where device = 'device-aaaa' and name = 'install'), 'the phone''s time is kept');
 select test.ok((select at > now() - interval '1 minute' from public.app_events where name = 'card_shown'),
@@ -63,7 +67,7 @@ select test.ok(public.log_events('[{"name": "Bad Name"}, {"name": "x"}, {"props"
   'bad names, missing names and non-objects are dropped');
 select test.ok(public.log_events('{"name": "walk_start"}', 'device-dddd') = 0, 'events must be a list');
 select test.ok(public.log_events('[{"name": "walk_start"}]', 'short') = 0, 'and come with a device');
-select public.log_events('[{"name": "odd_platform"}]', 'device-eeee', repeat('v', 99), 'ios');
+select public.log_events('[{"name": "odd_platform"}]', 'device-eeee', repeat('v', 99), 'windows');
 select public.log_events(jsonb_build_array(
   jsonb_build_object('name', 'old_clock', 'at', (extract(epoch from now() - interval '30 days') * 1000)::bigint),
   jsonb_build_object('name', 'future_clock', 'at', (extract(epoch from now() + interval '1 day') * 1000)::bigint),

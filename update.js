@@ -18,6 +18,8 @@
   const S = window.scoop;
   const core = window.ScoopCore;
   if (!S || !core || !S.isNative || !S.App || !S.App.getInfo) return;
+  // GitHub releases are Android APKs: TestFlight and the App Store update iPhones.
+  if (window.Capacitor.getPlatform() !== 'android') return;
 
   const REPO = 'AdhamEltantawy/scoop';
   const LATEST_URL = `https://api.github.com/repos/${REPO}/releases/latest`;

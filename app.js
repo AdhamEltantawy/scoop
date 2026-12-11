@@ -477,7 +477,8 @@
   // Circle walk reminders, scheduled on the phone.
   const LocalNotifications = plugin('LocalNotifications');
   // Our own plugin (android/.../WalkReminderPlugin.java): notices walking, offers to start a walk.
-  const WalkReminder = plugin('WalkReminder');
+  // Android only: on iOS registerPlugin still returns an object, but every call fails.
+  const WalkReminder = isNative && window.Capacitor.getPlatform() === 'android' ? plugin('WalkReminder') : null;
   const tellReminder = (active) => { if (WalkReminder) WalkReminder.setWalking({ active }).catch(() => {}); };
 
   // ---------- location ----------

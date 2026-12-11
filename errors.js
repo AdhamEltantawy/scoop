@@ -21,7 +21,7 @@
   const base = cfg.supabaseUrl.replace(/\/+$/, '');
   const cap = window.Capacitor;
   const isNative = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
-  const platform = isNative ? 'android' : 'web';
+  const platform = !isNative ? 'web' : (cap.getPlatform && cap.getPlatform() === 'ios' ? 'ios' : 'android');
 
   // No id yet: a new install, or an update from before ids (other Scoop data
   // already here). events.js logs it as 'install'.
@@ -46,7 +46,7 @@
   }
   device();
 
-  // "1.0.131" in the Android app; the web app is always the latest.
+  // "1.0.131" in the Android or iPhone app; the web app is always the latest.
   let versionP = null;
   function version() {
     if (!isNative) return Promise.resolve('web');
