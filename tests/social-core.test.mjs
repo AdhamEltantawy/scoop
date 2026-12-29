@@ -217,6 +217,11 @@ test('districts: Cairo landmarks land in the right district', async () => {
   const at = (lat, lng) => (core.districtAt(lat, lng, ds) || {}).name;
   const places = [
     [30.0626, 31.2197, 'Zamalek'],         // Mohamed Mazhar St
+    [28.4935, 34.5136, 'Dahab'],           // Lighthouse
+    [28.5720, 34.5370, 'Dahab'],           // Blue Hole
+    [27.9120, 34.3300, 'Sharm El Sheikh'], // Naama Bay
+    [28.9700, 34.6530, 'Nuweiba'],
+    [28.5560, 33.9760, 'Saint Catherine'], // the monastery
     [30.0459, 31.2243, 'Zamalek'],         // Cairo Tower (Gezira)
     [30.0444, 31.2357, 'Downtown'],        // Tahrir Square
     [30.0389, 31.2325, 'Garden City'],     // US Embassy
