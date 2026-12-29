@@ -10,10 +10,6 @@
 -- Safe to run again.
 
 insert into public.areas (id, kind, name, level) values
-  ('r3060793', 'city', 'South Sinai', 4)
-on conflict (id) do nothing;
-
-insert into public.areas (id, kind, name, level) values
   ('r900000000035', 'district', 'Sharm El Sheikh', 10),
   ('r900000000036', 'district', 'Dahab', 10),
   ('r900000000037', 'district', 'Nuweiba', 10),
