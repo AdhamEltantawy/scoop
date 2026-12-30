@@ -32,5 +32,14 @@
 {"type":"Feature","properties":{"id":"r900000000031","name":"Smouha","name:ar":"سموحة"},"geometry":{"type":"Polygon","coordinates":[[[29.925,31.205],[29.952,31.215],[29.975,31.222],[29.975,31.195],[29.925,31.19],[29.925,31.205]]]}},
 {"type":"Feature","properties":{"id":"r900000000032","name":"Roushdy & Stanley","name:ar":"رشدي وستانلي"},"geometry":{"type":"Polygon","coordinates":[[[29.952,31.245],[29.975,31.26],[29.975,31.222],[29.952,31.215],[29.952,31.245]]]}},
 {"type":"Feature","properties":{"id":"r900000000033","name":"Sidi Bishr & Miami","name:ar":"سيدي بشر وميامي"},"geometry":{"type":"Polygon","coordinates":[[[29.975,31.26],[30.005,31.285],[30.005,31.24],[29.975,31.222],[29.975,31.26]]]}},
-{"type":"Feature","properties":{"id":"r900000000034","name":"Montaza","name:ar":"المنتزه"},"geometry":{"type":"Polygon","coordinates":[[[30.005,31.285],[30.04,31.305],[30.04,31.255],[30.005,31.24],[30.005,31.285]]]}}
+{"type":"Feature","properties":{"id":"r900000000034","name":"Montaza","name:ar":"المنتزه"},"geometry":{"type":"Polygon","coordinates":[[[30.005,31.285],[30.04,31.305],[30.04,31.255],[30.005,31.24],[30.005,31.285]]]}},
+{"type":"Feature","properties":{"id":"r900000000035","name":"Sharm El Sheikh","name:ar":"شرم الشيخ"},"geometry":{"type":"Polygon","coordinates":[[[34.15,27.72],[34.47,27.72],[34.47,28.14],[34.15,28.14],[34.15,27.72]]]}},
+{"type":"Feature","properties":{"id":"r900000000036","name":"Dahab","name:ar":"دهب"},"geometry":{"type":"Polygon","coordinates":[[[34.43,28.42],[34.57,28.42],[34.57,28.59],[34.43,28.59],[34.43,28.42]]]}},
+{"type":"Feature","properties":{"id":"r900000000037","name":"Nuweiba","name:ar":"نويبع"},"geometry":{"type":"Polygon","coordinates":[[[34.6,28.93],[34.72,28.93],[34.72,29.12],[34.6,29.12],[34.6,28.93]]]}},
+{"type":"Feature","properties":{"id":"r900000000038","name":"Taba","name:ar":"طابا"},"geometry":{"type":"Polygon","coordinates":[[[34.77,29.33],[34.92,29.33],[34.92,29.5],[34.77,29.5],[34.77,29.33]]]}},
+{"type":"Feature","properties":{"id":"r900000000039","name":"Saint Catherine","name:ar":"سانت كاترين"},"geometry":{"type":"Polygon","coordinates":[[[33.88,28.5],[34.04,28.5],[34.04,28.62],[33.88,28.62],[33.88,28.5]]]}},
+{"type":"Feature","properties":{"id":"r900000000040","name":"El Tor","name:ar":"الطور"},"geometry":{"type":"Polygon","coordinates":[[[33.56,28.19],[33.68,28.19],[33.68,28.3],[33.56,28.3],[33.56,28.19]]]}},
+{"type":"Feature","properties":{"id":"r900000000041","name":"Abu Rudeis","name:ar":"أبو رديس"},"geometry":{"type":"Polygon","coordinates":[[[33.14,28.85],[33.24,28.85],[33.24,28.95],[33.14,28.95],[33.14,28.85]]]}},
+{"type":"Feature","properties":{"id":"r900000000042","name":"Abu Zenima","name:ar":"أبو زنيمة"},"geometry":{"type":"Polygon","coordinates":[[[33.06,29.0],[33.15,29.0],[33.15,29.09],[33.06,29.09],[33.06,29.0]]]}},
+{"type":"Feature","properties":{"id":"r900000000043","name":"Ras Sedr","name:ar":"رأس سدر"},"geometry":{"type":"Polygon","coordinates":[[[32.62,29.4],[32.8,29.4],[32.8,29.66],[32.62,29.66],[32.62,29.4]]]}}
 ]}
